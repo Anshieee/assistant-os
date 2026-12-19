@@ -1,0 +1,25 @@
+name: Feature request
+description: Suggest a hook, module or check.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What goes wrong today, or what you keep doing by hand.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: The idea
+      description: How it would work. Say whether it fits in an existing module or needs a new one.
+    validations:
+      required: true
+  - type: checkboxes
+    id: rules
+    attributes:
+      label: House rules
+      options:
+        - label: Works with the Python standard library only.
+        - label: I would like to implement this myself.

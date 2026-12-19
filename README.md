@@ -1,5 +1,11 @@
 # assistant-os
 
+[![CI](https://github.com/ozkanerbatuhan/assistant-os/actions/workflows/ci.yml/badge.svg)](https://github.com/ozkanerbatuhan/assistant-os/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Python 3.8+](https://img.shields.io/badge/python-3.8%2B-blue.svg)
+![Dependencies: none](https://img.shields.io/badge/dependencies-stdlib%20only-brightgreen.svg)
+[![Good first issues](https://img.shields.io/github/issues/ozkanerbatuhan/assistant-os/good%20first%20issue?label=good%20first%20issues&color=7057ff)](https://github.com/ozkanerbatuhan/assistant-os/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
+
 A memory and self-correction system for [Claude Code](https://claude.com/claude-code).
 Clone it into a folder, open Claude Code there, and that folder becomes an assistant that
 remembers what happened last time and stops making the same mistake twice.
@@ -239,6 +245,13 @@ readable without the system. If you used `mcp-hub`: `python .claude/scripts/mcp_
 - Free worker models hit rate limits and time out. The orchestration skill says what to do then.
 - Tested on Windows 11. macOS and Linux code paths exist and the tests are platform-neutral, but
   they have had less use. Reports welcome.
+
+## Contributing
+
+Contributions are welcome, including ones written with AI tools. Start with
+[CONTRIBUTING.md](CONTRIBUTING.md), then pick an issue labelled
+[good first issue](https://github.com/ozkanerbatuhan/assistant-os/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
+and say in a comment that you are taking it. Coding agents: read [AGENTS.md](AGENTS.md) first.
 
 ## Credits
 
