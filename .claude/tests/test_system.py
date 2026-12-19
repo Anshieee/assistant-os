@@ -494,7 +494,7 @@ class TestRepositoryHygiene(unittest.TestCase):
     ALLOW = {  # file -> words allowed there (attribution, upstream URL)
         "README.md": {"avenoxbeyin", "ozkan", "batuhan"}, "README.tr.md": {"avenoxbeyin", "ozkan", "batuhan", "kasa"},
         "LICENSE": {"avenoxbeyin", "ozkan", "batuhan"}, "upstream.json": {"ozkan", "batuhan"},
-        "CHANGELOG.md": {"avenoxbeyin"},
+        "CHANGELOG.md": {"avenoxbeyin"}, "CONTRIBUTING.md": {"ozkan", "batuhan"},
         "test_system.py": set(FORBIDDEN),
     }
 
