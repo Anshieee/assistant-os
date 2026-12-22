@@ -5,9 +5,11 @@ CLAUDE_PROJECT_DIR set). Nothing in the real folder is touched, no network is us
   python .claude/tests/test_system.py            # all
   python .claude/tests/test_system.py -k guard   # by name
 """
+import http.client
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -484,6 +486,47 @@ class TestUpdate(Base):
                                                                     "remote": "99.0.0", "local": "0.1.0"}))
         out = self.run_script("update.py", ["brief"]).stdout.decode("utf-8")
         self.assertIn("99.0.0", out)
+
+
+class TestBrainWeb(Base):
+    def get(self, port, host, path="/"):
+        c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        try:
+            c.putrequest("GET", path, skip_host=True)
+            if host is not None:
+                c.putheader("Host", host)
+            c.endheaders()
+            r = c.getresponse()
+            return r.status, r.read()
+        finally:
+            c.close()
+
+    def test_answers_only_to_local_host_names(self):
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+        self.write("memory/Last-Session.md", "## Bridge\n- REBIND-CANARY\n")
+        proc = subprocess.Popen([PY, self.path(".claude", "scripts", "brain_web.py"), "serve", "--port", str(port)],
+                                cwd=self.root, env=self.env(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            for _ in range(100):
+                try:
+                    self.get(port, "127.0.0.1", "/ping")
+                    break
+                except OSError:
+                    time.sleep(0.1)
+            for host in ("127.0.0.1:%d" % port, "localhost:%d" % port, "LOCALHOST"):
+                status, body = self.get(port, host)
+                self.assertEqual(status, 200, host)
+                self.assertIn(b"REBIND-CANARY", body)
+            for host in ("example.com", "127.0.0.1.example.com:%d" % port, "localhost.example.com", "", None):
+                for path in ("/", "/ping"):
+                    status, body = self.get(port, host, path)
+                    self.assertEqual(status, 403, (host, path))
+                    self.assertNotIn(b"REBIND-CANARY", body)
+        finally:
+            proc.terminate()
+            proc.wait(10)
 
 
 @unittest.skipIf(INSTALLED_HERE, "this is an installed folder, not the public repository")

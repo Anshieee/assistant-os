@@ -4,7 +4,7 @@
   python brain_web.py serve [--port 8787]   run in the foreground
   python brain_web.py stop
 
-Binds to 127.0.0.1 only. Serves nothing from private/ and no note with `visibility: private`.
+Binds to 127.0.0.1 only and refuses requests for any other host name. Serves nothing from private/ and no note with `visibility: private`.
 No JavaScript dependencies, no network calls: one page rendered by the standard library.
 """
 import html
@@ -151,7 +151,16 @@ def page(tab):
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
+    def local_host(self):
+        """The Host header must be this machine's own name. Another name that resolves to
+        127.0.0.1 (DNS rebinding) would let a website read these pages."""
+        host = (self.headers.get("Host") or "").strip().lower()
+        return re.match(r"(127\.0\.0\.1|localhost)(:\d+)?\Z", host) is not None
+
     def do_GET(self):   # noqa: N802
+        if not self.local_host():
+            self.send_error(403)
+            return
         u = urllib.parse.urlparse(self.path)
         if u.path == "/ping":
             data, ctype = b"ok", "text/plain"

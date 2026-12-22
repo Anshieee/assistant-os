@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.1
+
+- **Security, brain-web:** the page now refuses requests whose `Host` header is not `127.0.0.1` or
+  `localhost`. Before this, a website you visited while the page was running could read it through
+  DNS rebinding. Update if you use `brain_web.py`, then run `brain_web.py stop` and `open` again.
+
 ## v0.2.0
 
 - **Onboarding:** setup is now a short interview — name, how to be addressed, assistant name,
