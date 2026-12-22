@@ -177,6 +177,7 @@ class TestSessionHooks(Base):
 
     def test_interim_note_reminder_and_silence_after_record(self):
         p = {"session_id": "11111111-aaaa"}
+        time.sleep(1.1)   # a record another test wrote in this second would count as ours
         self.hook("hook.py", ["start"], p)
         outs = [self.hook("hook.py", ["prompt"], p)[0] for _ in range(6)]
         self.assertTrue(all(not o for o in outs[:5]))
