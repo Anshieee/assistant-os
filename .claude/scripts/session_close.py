@@ -68,7 +68,7 @@ def prepend_archive(name, title, block):
 
 
 def decision_lines(text):
-    return [l.strip().lstrip("-* ").strip() for l in text.split("\n") if DECISION_RE.match(l)]
+    return [re.sub(r"^\s*(?:[-*]\s+)?", "", l).strip() for l in text.split("\n") if DECISION_RE.match(l)]
 
 
 def record_decisions(text, source):
@@ -80,12 +80,13 @@ def record_decisions(text, source):
     cur = lib.read_text(path, "---\ntitle: Decisions\n---\n\n# Decisions\n")
     added = 0
     for line in lines:
-        if line in cur:
+        active_pat = re.compile(r"(?m)^- %s(?:  _\(|$)" % re.escape(line))
+        if active_pat.search(cur):
             continue
         t = TOPIC_RE.search(line)
         if t:
-            pat = re.compile(r"(?m)^- (\*\*Decision \(%s\):\*\*.*)$" % re.escape(t.group(1)))
-            cur = pat.sub(lambda m: "- ~~%s~~" % m.group(1), cur)
+            pat = re.compile(r"(?m)^- (\*\*Decision \(%s\):\*\*.*?)(  _\([^)\n]*\)_)?$" % re.escape(t.group(1)))
+            cur = pat.sub(lambda m: "- ~~%s~~%s" % (m.group(1), m.group(2) or ""), cur)
         entry = "- %s  _(%s, %s)_\n" % (line, source, lib.today())
         marker = "<!-- entries are appended below, newest first -->"
         if marker in cur:

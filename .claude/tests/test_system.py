@@ -721,6 +721,23 @@ class TestWorkAndArchive(Base):
         self.assertIn("visibility: private", a)
         self.assertIn("use engine B", self.read("memory", "Decisions.md"))
 
+    def test_record_decisions_strikes_replaced_topic_and_allows_reversion(self):
+        script = os.path.join(self.root, ".claude", "scripts")
+        env = dict(self.env())
+        code = (
+            "import sys; sys.path.insert(0, %r); import session_close; "
+            "session_close.record_decisions('- **Decision (db):** use SQLite', 'test'); "
+            "session_close.record_decisions('- **Decision (db):** use Postgres', 'test'); "
+            "session_close.record_decisions('- **Decision (db):** use SQLite', 'test')"
+            % script
+        )
+        r = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        decisions = self.read("memory", "Decisions.md")
+        self.assertIn("- ~~**Decision (db):** use SQLite~~  _(test,", decisions)
+        self.assertIn("- ~~**Decision (db):** use Postgres~~  _(test,", decisions)
+        self.assertIn("- **Decision (db):** use SQLite  _(test,", decisions)
+
     def test_decision_network_flags_stale_note(self):
         self.write("notes/pricing.md", "---\ntitle: pricing\nmodified: 2026-01-01\n---\nold price 10\n")
         self.write("notes/meeting.md", "---\ntitle: meeting\nmodified: %s\n---\n- **Decision (price):** 12 from now on "
