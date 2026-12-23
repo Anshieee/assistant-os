@@ -6,6 +6,7 @@
   says so instead of failing after 10 seconds. A proxy that stops at once is reported right away.
   `stop` no longer says "stopped" while the proxy is still there: on Linux it ignored the polite signal.
   The list of places the module touches now includes `~/.chrondb/`.
+- **Doctor:** no longer asks for a running hub when no server is behind it, for example after `restore`.
 
 ## v0.2.3
 

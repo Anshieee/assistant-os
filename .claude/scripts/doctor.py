@@ -127,8 +127,11 @@ def checks():
     if "mcp-hub" in mods:
         import mcp_hub
         s = mcp_hub.status()
-        add("mcp hub running", s["running"], "binary: %s, servers: %d" % (s["binary"] or "missing", len(s["servers"])),
-            warn=True)
+        if not s["servers"] and not s["hub_registered"]:      # nothing moved yet, or everything restored
+            add("mcp hub running", True, "not needed: no server is behind the hub")
+        else:
+            add("mcp hub running", s["running"], "binary: %s, servers: %d" % (s["binary"] or "missing", len(s["servers"])),
+                warn=True)
     return out
 
 

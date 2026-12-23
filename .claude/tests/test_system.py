@@ -1227,6 +1227,21 @@ class TestMcpHub(Base):
             for place in ("~/.claude.json", "~/.config/mcp", "~/.mcp-proxy", "~/.chrondb"):
                 self.assertIn(place, text, f)
 
+    def test_doctor_wants_a_running_proxy_only_when_a_server_is_behind_it(self):
+        env = dict(self.env(), HOME=self.home, USERPROFILE=self.home, APPDATA=self.home)
+
+        def line():
+            r = self.run_script("doctor.py", ["--json"], env=env)
+            return next(c for c in json.loads(r.stdout.decode("utf-8")) if c["check"] == "mcp hub running")
+        with socket.socket() as s:      # a port nobody listens on
+            s.bind(("127.0.0.1", 0))
+            port = str(s.getsockname()[1])
+        self.assertEqual(self.hub("move", "one", "--port", port, "--apply")[0], 0)
+        self.assertEqual(line()["status"], "warn")
+        self.assertEqual(self.hub("restore", "--apply")[0], 0)
+        self.assertEqual(line(), {"check": "mcp hub running", "status": "ok",
+                                  "detail": "not needed: no server is behind the hub"})
+
     def test_server_moved_while_the_proxy_runs_asks_for_a_restart(self):
         port = self.serve(b'{"status": "ok", "backends_configured": 1}')
         self.assertEqual(self.hub("move", "one", "--port", port, "--apply")[0], 0)
