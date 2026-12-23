@@ -172,6 +172,21 @@ class TestSetup(Base):
         self.assertEqual(git("--git-dir", template, "rev-parse", "main").stdout, before)
         self.assertEqual(git("fetch", "upstream").returncode, 0)      # reading from it still works
 
+        # a folder detached by an older version: renamed, but still tracking and pushing
+        self.assertEqual(git("remote", "set-url", "--push", "upstream", template).returncode, 0)
+        self.assertEqual(git("branch", "--set-upstream-to=upstream/main").returncode, 0)
+        cfg = os.path.join(clone, ".claude", "installed.json")
+        with open(cfg, encoding="utf-8") as f:
+            data = json.load(f)
+        with open(cfg, "w", encoding="utf-8") as f:
+            json.dump(dict(data, upstream=template), f)
+        r = subprocess.run([PY, os.path.join(clone, ".claude", "scripts", "setup.py"), "apply"],
+                           cwd=clone, env=env, capture_output=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotEqual(git("push", "upstream", "HEAD:main").returncode, 0)
+        self.assertNotEqual(git("push").returncode, 0)
+        self.assertEqual(git("--git-dir", template, "rev-parse", "main").stdout, before)
+
     def test_doctor_is_green(self):
         r = self.run_script("doctor.py")
         out = r.stdout.decode("utf-8")

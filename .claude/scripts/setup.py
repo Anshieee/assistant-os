@@ -245,10 +245,24 @@ def detach():
     rc, _ = git("remote", "rename", "origin", "upstream")
     if rc != 0:
         return "could not rename remote origin"
+    return "remote origin renamed to upstream" + (", pushing to it is disabled" if seal_upstream() else
+                                                  "; could NOT disable pushing to it")
+
+
+def seal_upstream():
     rc, _ = git("remote", "set-url", "--push", "upstream", PUSH_DISABLED)
     git("branch", "--unset-upstream")
-    return "remote origin renamed to upstream" + (", pushing to it is disabled" if rc == 0 else
-                                                  "; could NOT disable pushing to it")
+    return rc == 0
+
+
+def repair_detach(cfg):
+    """Folders detached before v0.2.3 still push to the template with a plain `git push`."""
+    import git_sync
+    rc, ref = git("rev-parse", "--abbrev-ref", "@{u}")
+    if rc == 0 and ref.startswith("upstream/"):
+        rc, url = git("remote", "get-url", "--push", "upstream")
+        if rc == 0 and git_sync._norm_url(url) == git_sync._norm_url(cfg.get("upstream")):
+            seal_upstream()
 
 
 def apply(cfg=None):
@@ -261,6 +275,7 @@ def apply(cfg=None):
     skills = sync_skills(cfg)
     write_claude_md(cfg)
     ensure_gitignore()
+    repair_detach(cfg)
     lib.write_json(lib.INSTALLED, cfg)
     machine.probe()
     changed, _ = machine.apply_settings()
