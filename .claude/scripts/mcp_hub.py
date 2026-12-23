@@ -337,20 +337,33 @@ def proxy_pids():
     return pids
 
 
+def end_process(pid, force=False):
+    if os.name == "nt":      # /T: the servers it started go with it
+        subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True,
+                       creationflags=lib.NO_WINDOW)
+        return
+    try:
+        os.kill(pid, signal.SIGKILL if force else signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+
+
 def stop():
     pids = proxy_pids()
-    for pid in pids:
-        if os.name == "nt":      # /T: the servers it started go with it
-            subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True,
-                           creationflags=lib.NO_WINDOW)
-        else:
-            os.kill(pid, signal.SIGTERM)
-    for _ in range(20):
-        if not proxy_pids():
-            break
-        time.sleep(0.5)
-    print("proxy stopped" if pids else "no proxy started from %s is running" % BIN)
-    return 0
+    if not pids:
+        print("no proxy started from %s is running" % BIN)
+        return 0
+    for force in (False, True):      # v0.7.0 on Linux logs "shutting down" on SIGTERM and then never exits
+        for pid in pids:
+            end_process(pid, force)
+        for _ in range(20):
+            pids = proxy_pids()
+            if not pids:
+                print("proxy stopped")
+                return 0
+            time.sleep(0.5)
+    print("could not stop the proxy: process %s is still running" % ", ".join(map(str, pids)))
+    return 1
 
 
 def autostart_target():
@@ -423,8 +436,7 @@ def main(argv):
     if cmd == "stop":
         return stop()
     if cmd == "restart":
-        stop()
-        return start()
+        return stop() or start()
     if cmd == "autostart":
         return autostart("--remove" in argv, apply)
     print(__doc__)

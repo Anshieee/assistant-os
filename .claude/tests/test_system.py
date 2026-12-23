@@ -1195,6 +1195,30 @@ class TestMcpHub(Base):
         self.assertEqual(rc, 1, out)
         self.assertIn("still running", out)
 
+    def test_stop_does_not_claim_a_proxy_that_is_still_there(self):
+        code = """if 1:
+            import os, subprocess, sys
+            sys.path.insert(0, sys.argv[1])
+            import mcp_hub
+            attempts = []
+            def end(*a, **k): attempts.append(1)
+            mcp_hub.time = type("T", (), dict(sleep=staticmethod(lambda s: None)))
+            mcp_hub.os.kill = end
+            mcp_hub.subprocess = type("S", (), dict(run=staticmethod(end)))
+            mcp_hub.start = lambda: print("START") or 0
+            mcp_hub.proxy_pids = lambda: [7] if len(attempts) < int(sys.argv[2]) else []
+            sys.exit(mcp_hub.main([sys.argv[3]]))
+        """
+        for needed, cmd, want, text in ((2, "stop", 0, "proxy stopped"), (99, "stop", 1, "still running"),
+                                        (99, "restart", 1, "still running"), (2, "restart", 0, "START")):
+            r = subprocess.run([PY, "-c", code, self.path(".claude", "scripts"), str(needed), cmd], cwd=self.root,
+                               env=dict(self.env(), HOME=self.home, USERPROFILE=self.home),
+                               capture_output=True, timeout=60)
+            out = (r.stdout + r.stderr).decode("utf-8", "replace")
+            self.assertEqual(r.returncode, want, out)
+            self.assertIn(text, out)
+            self.assertEqual("START" in out, text == "START", out)
+
     def test_server_moved_while_the_proxy_runs_asks_for_a_restart(self):
         port = self.serve(b'{"status": "ok", "backends_configured": 1}')
         self.assertEqual(self.hub("move", "one", "--port", port, "--apply")[0], 0)
