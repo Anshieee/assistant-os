@@ -65,8 +65,8 @@ yazılmaz. Öteki klasörler eskisi gibi davranır.
 
 Tek istisna `mcp-hub` modülüdür ve işe başlamadan önce bunu söyler: genel MCP ayarını değiştirir.
 
-`--detach`, git'teki `origin` adresini `upstream` olarak yeniden adlandırır; böylece özel
-notların yanlışlıkla bu açık depoya gönderilemez. Yedek ya da senkron istiyorsan kendi özel
+`--detach`, git'teki `origin` adresini `upstream` olarak yeniden adlandırır ve oraya gönderimi
+kapatır; böylece özel notların yanlışlıkla bu açık depoya gönderilemez. Yedek ya da senkron istiyorsan kendi özel
 depo adresini ekle.
 
 ## Klasörde ne var
@@ -143,7 +143,7 @@ başında bu makinede ne var ne yok, öteki makinelerinde ne var görünür. Ara
 makinede kapanır. Hook ayarı tek tanım dosyasından üretilir; iki makine birbirinden kaymaz.
 
 **Doctor ve testler.** `doctor.py` sağlığı dışarıdan gözlemle ölçer: her hook'u stdin'den JSON
-vererek çalıştırır, gerçek çıktıya bakar. `test_system.py` (42 test) sistemi geçici bir kopyaya
+vererek çalıştırır, gerçek çıktıya bakar. `test_system.py` sistemi geçici bir kopyaya
 kurup uçtan uca dener. Arka plan hataları sessiz kalmaz, sonraki oturum başında gösterilir.
 
 ## Seçmeli modüller
@@ -194,7 +194,7 @@ dosya önce yedeklenir.
 
 `.claude/settings.local.json` dosyasını sil, hook'lar durur. Notların düz Markdown'dur, sistem
 olmadan da okunur. `mcp-hub` kullandıysan önce
-`python .claude/scripts/mcp_hub.py restore --apply` ve `autostart --remove --apply`.
+`python .claude/scripts/mcp_hub.py restore --apply`, `autostart --remove --apply` ve `stop`.
 
 ## Sınırlar
 
