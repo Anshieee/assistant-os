@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.2.4
+
+- **MCP hub:** the first `start` downloads a library before the proxy answers; `start` now waits for it and
+  says so instead of failing after 10 seconds. A proxy that stops at once is reported right away.
+  `stop` no longer says "stopped" while the proxy is still there: on Linux it ignored the polite signal.
+  The list of places the module touches now includes `~/.chrondb/`.
+- **Doctor:** no longer asks for a running hub when no server is behind it, for example after `restore`.
+- **After a compaction** the session gets its own last five work records back, so finished work is not redone.
+- **Heredoc guard:** fewer false alarms. It reads only the text Python runs, and leaves raw strings,
+  comments and `cat > file` alone.
+- **Windows:** update, `brain_web.py stop` and the MCP measurement no longer flash console windows; a test
+  keeps it that way.
+
 ## v0.2.3
 
 - **Work log:** Recap reports invalid arguments without a traceback and interprets unzoned

@@ -5,6 +5,7 @@ CLAUDE_PROJECT_DIR set). Nothing in the real folder is touched, no network is us
   python .claude/tests/test_system.py            # all
   python .claude/tests/test_system.py -k guard   # by name
 """
+import ast
 import http.client
 import http.server
 import json
@@ -121,7 +122,7 @@ class TestSetup(Base):
     def test_settings_are_project_scoped(self):
         s = json.loads(self.read(".claude", "settings.local.json"))
         cmds = [h["command"] for v in s["hooks"].values() for g in v for h in g["hooks"]]
-        self.assertEqual(len(cmds), 12)
+        self.assertEqual(len(cmds), 13)
         self.assertTrue(all("$CLAUDE_PROJECT_DIR" in c for c in cmds))
         self.assertEqual(s["env"]["PYTHONUTF8"], "1")
 
@@ -277,6 +278,34 @@ class TestSessionHooks(Base):
         r = self.run_script("auto_note.py", ["clear", "--session", sid])
         self.assertNotIn("[auto·0a1b2c3d]", self.read("memory", "Last-Session.md"))
 
+    def test_after_compaction_the_session_gets_its_own_records_back(self):
+        def add(sid, text, *ref):
+            r = self.run_script("work_log.py", ["add", "--summary", text] + list(ref),
+                                env=dict(self.env(), CLAUDE_CODE_SESSION_ID=sid))
+            self.assertEqual(r.returncode, 0, r.stdout)
+        sid = "c0c0c0c0-1111-2222-3333-444455556666"
+        self.write("private/diary.md", "mine\n")
+        add(sid, "Parser rewritten", "--ref", "memory/Threads.md", "--ref", "private/diary.md")
+        add("d1d1d1d1-1111-2222-3333-444455556666", "Work of another session")
+
+        def context(**payload):
+            return self.hook("session_context.py", ["compact"], payload)[0].get("additionalContext", "")
+        ctx = context(session_id=sid, source="compact")
+        self.assertIn("Parser rewritten (ref: memory/Threads.md)", ctx)
+        self.assertNotIn("diary", ctx)
+        self.assertNotIn("another session", ctx)
+        time.sleep(1.1)      # records are stamped to the second
+        for i in range(6):
+            add(sid, "Later step %d" % i)
+        ctx = context(session_id=sid, source="compact")
+        self.assertEqual(ctx.count("\n- "), 5)
+        self.assertNotIn("Parser", ctx)
+        self.assertEqual(context(session_id=sid, source="startup"), "")
+        self.assertEqual(context(session_id="eeeeeeee-1", source="compact"), "")
+        groups = json.loads(self.read(".claude", "settings.local.json"))["hooks"]["SessionStart"]
+        self.assertEqual([g["matcher"] for g in groups if any("compact" in h["command"] for h in g["hooks"])],
+                         ["compact"])
+
     def test_hook_never_crashes_on_garbage_input(self):
         r = subprocess.run([PY, self.path(".claude", "scripts", "hook.py"), "start"], cwd=self.root,
                            env=self.env(), input=b"\xef\xbb\xbf{not json", capture_output=True)
@@ -424,6 +453,33 @@ class TestGuards(Base):
         self.assertTrue(any(r["lesson"] == "heredoc-escape-corruption" and r["verdict"] == "recurred" for r in fb))
         # reading with a heredoc is fine
         self.assertEqual(self.decide("python - <<'EOF'\nprint(open('x').read().replace('\\n',' '))\nEOF"), {})
+
+    def test_heredoc_guard_looks_only_at_what_python_runs(self):
+        write = "open('x', 'w').write(s)\n"
+        allowed = {
+            "raw string": "python - <<'EOF'\ns = r'a\\nb'\n" + write + "EOF",
+            "raw f-string": "python - <<'EOF'\ns = rf'a\\d{1}'\n" + write + "EOF",
+            "escape in a later command": "python - <<'EOF'\ns = 1\n" + write + "EOF\nprintf 'a\\n'",
+            "file written by cat": "cat > p.py <<'EOF'\ns = 'a\\n'\n" + write + "EOF\npython p.py",
+            "python only in a path": "cat > lib/python3/p.py <<'EOF'\ns = 'a\\n'\n" + write + "EOF",
+            "text for another program": "python x.py --note \"$(cat <<'EOF'\ns = 'a\\n'\n" + write + "EOF\n)\"",
+            "escape in a comment": "python - <<'EOF'\ns = 1  # not \\n here\n" + write + "EOF",
+        }
+        denied = {
+            "plain string": "python - <<'EOF'\ns = 'a\\n'\n" + write + "EOF",
+            "f-string": "python3 - <<'EOF'\ns = f'a\\n{1}'\n" + write + "EOF",
+            "r'..' inside a plain string": "python - <<'EOF'\ns = \"\"\"x r'a\\n' y\"\"\"\n" + write + "EOF",
+            "unquoted tag": "python - <<EOF\ns = r'a\\nb'\n" + write + "EOF",
+            "code that cannot be parsed": "python - <<'EOF'\ns = 'a\\n\n" + write + "EOF",
+            "piped into python": "cat <<'EOF' | python -\ns = 'a\\n'\n" + write + "EOF",
+            "second heredoc": "cat > a <<'A'\nx\nA\npython - <<'B'\ns = 'a\\n'\n" + write + "B",
+            "quoted path": "\"/opt/my tools/python3.12\" - \"a|b\" <<'EOF'\ns = 'a\\n'\n" + write + "EOF",
+            "continued line": "python - \\\n  <<'EOF'\ns = 'a\\n'\n" + write + "EOF",
+        }
+        for name, cmd in allowed.items():
+            self.assertEqual(self.decide(cmd), {}, name)
+        for name, cmd in denied.items():
+            self.assertEqual(self.decide(cmd).get("permissionDecision"), "deny", name)
 
     def test_commit_with_staged_secret_is_denied(self):
         self.write("notes/cfg.md", "api_key = 'sk-" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4" + "'\n")
@@ -818,6 +874,35 @@ class TestRepositoryHygiene(unittest.TestCase):
                         bad.append(os.path.relpath(os.path.join(base, f), REPO))
         self.assertEqual(bad, [])
 
+    @staticmethod
+    def calls_without_window_flag(name, source):
+        """["file:function"] of subprocess calls that would open a console window on Windows: a hook
+        or background job has no console of its own, so every such call flashes one on the screen."""
+        found = []
+
+        def walk(node, function):
+            for child in ast.iter_child_nodes(node):
+                f = child.func if isinstance(child, ast.Call) else None
+                if (isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name) and f.value.id == "subprocess"
+                        and f.attr in ("run", "Popen", "call", "check_call", "check_output")
+                        and not {"creationflags", None} & {k.arg for k in child.keywords}):     # None: **kwargs
+                    found.append("%s:%s" % (name, function))
+                walk(child, child.name if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)) else function)
+        walk(ast.parse(source), "<module>")
+        return found
+
+    def test_no_subprocess_opens_a_console_window(self):
+        self.assertEqual(self.calls_without_window_flag("x.py", "import subprocess\n"
+                                                        "def bad():\n    subprocess.run(['a'])\n"
+                                                        "def good(**kw):\n    subprocess.run(['a'], creationflags=1)\n"
+                                                        "    subprocess.Popen(['a'], **kw)\n"), ["x.py:bad"])
+        scripts, bad = os.path.join(REPO, ".claude", "scripts"), []
+        for f in sorted(os.listdir(scripts)):
+            if f.endswith(".py"):
+                with open(os.path.join(scripts, f), encoding="utf-8") as fh:
+                    bad += self.calls_without_window_flag(f, fh.read())
+        self.assertEqual(bad, [], "pass creationflags=lib.NO_WINDOW")
+
     def test_fresh_clone_state(self):
         with open(os.path.join(REPO, ".claude", "templates", "CLAUDE.bootstrap.md"), encoding="utf-8") as f:
             boot = f.read()
@@ -1143,6 +1228,104 @@ class TestMcpHub(Base):
         self.assertEqual(rc, 1)
         self.assertIn("used by another program", out)
         self.assertIn("--port", out)
+
+    def start_with_fake_clock(self, answers_after, alive=True, ours=True):
+        """`start` with a stand-in proxy process that answers after so many (pretended) seconds."""
+        code = """if 1:
+            import subprocess, sys, time
+            sys.path.insert(0, sys.argv[1])
+            import mcp_hub
+            after, alive, ours = float(sys.argv[2]), sys.argv[3] == "True", sys.argv[4] == "True"
+            class Clock:
+                now = 0.0
+                strftime = staticmethod(time.strftime)
+                def time(self): return self.now
+                def sleep(self, s): self.now += s
+            class Child:
+                returncode = None if alive else 3
+                def __init__(self, *a, **k): print("CHILD STARTED")
+                def poll(self): return self.returncode
+            clock = mcp_hub.time = Clock()
+            mcp_hub.subprocess = type("S", (), dict(Popen=Child, DEVNULL=subprocess.DEVNULL))
+            mcp_hub.BIN = sys.executable
+            mcp_hub.LOGFILE = sys.argv[5]
+            mcp_hub.proxy_pids = lambda: [] if ours else [1] if alive else ([1] if clock.now < 1 else [])
+            mcp_hub.probe = lambda: ("proxy", {"backends_configured": 0}) if clock.now >= after else ("free", None)
+            sys.exit(mcp_hub.start())
+        """
+        r = subprocess.run([PY, "-c", code, self.path(".claude", "scripts"), str(answers_after), str(alive),
+                            str(ours), os.path.join(self.home, "serve.log")], cwd=self.root,
+                           env=dict(self.env(), HOME=self.home, USERPROFILE=self.home), capture_output=True, timeout=60)
+        self.assertEqual(r.stderr, b"")
+        return r.returncode, r.stdout.decode("utf-8", "replace")
+
+    def test_first_start_waits_for_the_library_download(self):
+        rc, out = self.start_with_fake_clock(198)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("downloads a library", out)
+        self.assertIn("proxy started", out)
+        rc, out = self.start_with_fake_clock(198, ours=False)      # `start` again while the first one still loads
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("CHILD STARTED", out)
+        rc, out = self.start_with_fake_clock(2)                    # the normal case stays quiet
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("downloads", out)
+
+    def test_start_reports_a_proxy_that_stopped_or_never_answers(self):
+        for ours in (True, False):
+            rc, out = self.start_with_fake_clock(10 ** 6, alive=False, ours=ours)
+            self.assertEqual(rc, 1, out)
+            self.assertIn("stopped before it answered", out)
+        rc, out = self.start_with_fake_clock(10 ** 6)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("still running", out)
+
+    def test_stop_does_not_claim_a_proxy_that_is_still_there(self):
+        code = """if 1:
+            import os, subprocess, sys
+            sys.path.insert(0, sys.argv[1])
+            import mcp_hub
+            attempts = []
+            def end(*a, **k): attempts.append(1)
+            mcp_hub.time = type("T", (), dict(sleep=staticmethod(lambda s: None)))
+            mcp_hub.os.kill = end
+            mcp_hub.subprocess = type("S", (), dict(run=staticmethod(end)))
+            mcp_hub.start = lambda: print("START") or 0
+            mcp_hub.proxy_pids = lambda: [7] if len(attempts) < int(sys.argv[2]) else []
+            sys.exit(mcp_hub.main([sys.argv[3]]))
+        """
+        for needed, cmd, want, text in ((2, "stop", 0, "proxy stopped"), (99, "stop", 1, "still running"),
+                                        (99, "restart", 1, "still running"), (2, "restart", 0, "START")):
+            r = subprocess.run([PY, "-c", code, self.path(".claude", "scripts"), str(needed), cmd], cwd=self.root,
+                               env=dict(self.env(), HOME=self.home, USERPROFILE=self.home),
+                               capture_output=True, timeout=60)
+            out = (r.stdout + r.stderr).decode("utf-8", "replace")
+            self.assertEqual(r.returncode, want, out)
+            self.assertIn(text, out)
+            self.assertEqual("START" in out, text == "START", out)
+
+    def test_every_place_it_touches_is_listed_for_the_user(self):
+        for f in (".claude/scripts/mcp_hub.py", ".claude/modules.json", "README.md", "README.tr.md",
+                  ".claude/modules/mcp-hub/skills/mcp-hub/SKILL.md"):
+            with open(os.path.join(REPO, f), encoding="utf-8") as fh:
+                text = fh.read()
+            for place in ("~/.claude.json", "~/.config/mcp", "~/.mcp-proxy", "~/.chrondb"):
+                self.assertIn(place, text, f)
+
+    def test_doctor_wants_a_running_proxy_only_when_a_server_is_behind_it(self):
+        env = dict(self.env(), HOME=self.home, USERPROFILE=self.home, APPDATA=self.home)
+
+        def line():
+            r = self.run_script("doctor.py", ["--json"], env=env)
+            return next(c for c in json.loads(r.stdout.decode("utf-8")) if c["check"] == "mcp hub running")
+        with socket.socket() as s:      # a port nobody listens on
+            s.bind(("127.0.0.1", 0))
+            port = str(s.getsockname()[1])
+        self.assertEqual(self.hub("move", "one", "--port", port, "--apply")[0], 0)
+        self.assertEqual(line()["status"], "warn")
+        self.assertEqual(self.hub("restore", "--apply")[0], 0)
+        self.assertEqual(line(), {"check": "mcp hub running", "status": "ok",
+                                  "detail": "not needed: no server is behind the hub"})
 
     def test_server_moved_while_the_proxy_runs_asks_for_a_restart(self):
         port = self.serve(b'{"status": "ok", "backends_configured": 1}')
