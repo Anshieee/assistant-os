@@ -1041,6 +1041,11 @@ class TestSyncedLogs(Base):
                          ["%s-%s.md" % (time.strftime("%Y-%m-%d"), self.machine())])
 
 
+    def test_doctor_does_not_warn_on_a_passing_line(self):
+        rows = json.loads(self.run_script("doctor.py", ["--json"]).stdout.decode("utf-8"))
+        row = [r for r in rows if r["check"] == "sync remote is private"][0]
+        self.assertEqual((row["status"], row["detail"]), ("ok", ""))
+
     def test_clone_on_a_second_machine_says_it_has_no_hooks(self):
         """settings.local.json is git-ignored: a clone of the private repo has everything but the hooks."""
         self.assertIn("machine.py setup", self.read("CLAUDE.md"))
