@@ -1006,6 +1006,29 @@ class TestSync(Base):
         self.assertEqual(self.get(a, "notes/fresh-b.md"), "new on b\n")
 
 
+class TestSecretFormats(Base):
+    """The commit guard, sync, the work log and workers all ask lib.has_secret."""
+
+    def has(self, *texts):
+        code = "import json, sys; import lib; print(json.dumps([lib.has_secret(t) for t in json.load(sys.stdin)]))"
+        r = subprocess.run([PY, "-c", code], cwd=self.path(".claude", "scripts"), env=self.env(),
+                           input=json.dumps(texts).encode(), capture_output=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)
+
+    def test_common_token_formats(self):
+        body = "a1B2" * 10       # joined here, so this file holds nothing that looks like a token
+        heads = ("sk_" + "live_", "hf" + "_", "npm" + "_", "gsk" + "_", "xai" + "-", "r8" + "_", "dckr_" + "pat_",
+                 "sbp" + "_", "ya29" + ".", "nvapi" + "-", "Authorization: Bea" + "rer ", "Account" + "Key=")
+        for head, found in zip(heads, self.has(*[h + body for h in heads])):
+            self.assertTrue(found, head)
+
+    def test_ordinary_text_is_not_a_secret(self):
+        texts = ("the bearer of this letter", "npm_config_cache is set", '"Bearer " + token_from_env',
+                 "run npm install, then hf_hub_download", "the sk_test_ prefix marks a test key")
+        self.assertEqual(self.has(*texts), [False] * len(texts))
+
+
 class TestSyncedLogs(Base):
     modules = "sync,daily-log"
 

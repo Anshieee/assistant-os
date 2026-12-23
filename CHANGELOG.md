@@ -18,6 +18,8 @@
 - **Onboarding:** changing a name or the language later also updates `CLAUDE.md` and `Core.md`.
 - **MCP hub:** `move --port N`, `stop` and `restart`. `start` tells another program on the port from the
   proxy, and says when a server moved later needs a restart.
+- **Secret check:** recognises more token formats (Stripe, Hugging Face, npm, Groq, xAI, Replicate, Docker
+  Hub, Supabase, Google OAuth, NVIDIA, `Bearer ...`, Azure account keys).
 - **Workers:** the message names the missing piece: no key file, empty key file, broken `workers.json`,
   missing `--file`.
 
