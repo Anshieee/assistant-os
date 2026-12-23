@@ -1,12 +1,12 @@
 # Changelog
 
-## Unreleased
+## v0.2.3
 
 - **Work log:** Recap reports invalid arguments without a traceback and interprets unzoned
   timestamps as local time in both arguments and stored records.
 - **Security, setup `--detach`:** a plain `git push` could still reach the public template, because git
-  moves the branch's tracking along with a renamed remote. Pushing to `upstream` is now disabled. Folders
-  detached by an older version are repaired by the next update.
+  moves the branch's tracking along with a renamed remote. Pushing to `upstream` is now disabled. The
+  update repairs folders that were detached earlier. Update if you used `--detach` or `sync`.
 - **Sync:** the documented setup (`git remote add origin <url>`) never pushed; it now does. When two
   machines changed the same lines, sync no longer leaves conflict markers in notes or commits them, and
   one skipped file no longer holds back the rest.
