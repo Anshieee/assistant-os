@@ -55,6 +55,10 @@ keep the answers and save them right after step 4).
    files outside the folder, needs a private remote, uses Claude quota, opens a local port).
 6. **Detach from the public repo?** — recommended yes: renames git remote `origin` to
    `upstream` and disables pushing to it, so private notes cannot reach the public template.
+7. **Save without asking?** Claude Code asks before every file edit, so each memory note would show a
+   permission question. Offer to save to `memory/` without asking; everything else still asks. Say the
+   trade-off: they no longer see each note before it is written (they can read and edit them any time).
+   Only with a clear yes.
 
 Anything they do not want to answer now is fine: leave it. **Missing required fields are
 reminded at every session start** until filled; a field they refuse outright →
@@ -66,6 +70,7 @@ PY .claude/scripts/setup.py init --assistant "<name>" --user "<name>" --language
      --layout flat|numbered --modules a,b,c [--detach]
 PY .claude/scripts/onboarding.py set address_as="..." tone="..." role="..." ...
 PY .claude/scripts/onboarding.py show        # "missing" should be empty or what they skipped
+PY .claude/scripts/setup.py allow-memory     # only if they said yes to 7; `allow-memory off` undoes it
 ```
 `init` creates `memory/` from templates (existing files are never overwritten), the chosen
 `notes/` layout, the real `CLAUDE.md`, `.claude/hooks.json` and `.claude/settings.local.json`,
@@ -84,12 +89,10 @@ Those additions go where the brief says; this skill's folder-only rule covers as
 
 ## 5. Verify — in the caller's conditions, not by trusting the installer
 ```
-PY .claude/tests/test_system.py              # all green
-PY .claude/scripts/machine.py check          # "machine: healthy"
-echo {} | PY .claude/scripts/hook.py start   # JSON with additionalContext
-PY .claude/scripts/guard.py test --tool Bash --command "git push --force origin main"   # "ask"
+PY .claude/scripts/doctor.py                 # runs the hooks the way Claude Code does; "0 FAIL"
 ```
-If any of these fails, show the output and fix it before saying setup is done.
+It takes a few seconds. If a line says FAIL, show it and fix it before saying setup is done. Do not run
+the test suite here: it is for changing assistant-os itself and can keep the user waiting for minutes.
 
 ## 6. Reconfigure (already installed)
 ```

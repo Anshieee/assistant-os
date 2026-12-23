@@ -10,6 +10,7 @@ import http.client
 import http.server
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -190,6 +191,35 @@ class TestSetup(Base):
         self.assertNotEqual(git("push").returncode, 0)
         self.assertEqual(git("--git-dir", template, "rev-parse", "main").stdout, before)
 
+    def test_a_new_user_is_not_kept_waiting_by_the_test_suite(self):
+        for f in (".claude/skills/setup/SKILL.md", ".claude/modules/core/skills/setup/SKILL.md", "README.md",
+                  "README.tr.md"):
+            with open(os.path.join(REPO, f), encoding="utf-8") as fh:
+                blocks = re.findall(r"(?ms)^```\w*\n(.*?)^```", fh.read())
+            self.assertFalse([b for b in blocks if "tests/test_system.py" in b], f)
+            self.assertTrue([b for b in blocks if "scripts/doctor.py" in b], f)
+
+    def test_memory_is_saved_without_asking_only_after_consent(self):
+        def settings():
+            return json.loads(self.read(".claude", "settings.local.json"))
+        before = settings()
+        self.assertNotIn("permissions", before)                  # never by itself
+        self.write(".claude/settings.local.json", json.dumps(dict(before, permissions={"allow": ["Bash(ls *)"],
+                                                                                       "deny": ["WebFetch"]})))
+        for _ in range(2):                                       # twice: no double entries
+            self.assertEqual(self.run_script("setup.py", ["allow-memory"]).returncode, 0)
+        allow = settings()["permissions"]["allow"]
+        self.assertEqual(allow[:2], ["Bash(ls *)", "Edit(/memory/**)"])
+        self.assertRegex(allow[2], r"^Bash\(python3? \.claude/scripts/work_log\.py add \*\)$")
+        self.assertEqual(len(allow), 3)
+        self.run_script("setup.py", ["apply"])                   # an update keeps the choice
+        self.assertEqual(settings()["permissions"]["allow"], allow)
+        self.assertIn(" 0 FAIL", self.run_script("doctor.py").stdout.decode("utf-8"))
+        self.assertEqual(self.run_script("setup.py", ["allow-memory", "off"]).returncode, 0)
+        self.assertEqual(settings()["permissions"], {"allow": ["Bash(ls *)"], "deny": ["WebFetch"]})
+        self.assertEqual(settings()["hooks"], before["hooks"])
+        self.write(".claude/settings.local.json", json.dumps(before))
+
     def test_doctor_is_green(self):
         r = self.run_script("doctor.py")
         out = r.stdout.decode("utf-8")
@@ -277,6 +307,41 @@ class TestSessionHooks(Base):
         self.assertEqual([r for r in rows if r["session"].startswith("0a1b2c3d")][-1]["memory"], "auto")
         r = self.run_script("auto_note.py", ["clear", "--session", sid])
         self.assertNotIn("[auto·0a1b2c3d]", self.read("memory", "Last-Session.md"))
+
+    def end_with_transcript(self, sid, tool, tool_input, started=True, memory=None):
+        """One session with a work record and one tool call; -> what its log line says about memory."""
+        self.write("t-%s.jsonl" % sid[:8], json.dumps({"type": "assistant", "message": {"role": "assistant", "content": [
+            {"type": "tool_use", "name": tool, "input": tool_input}]}}) + "\n")
+        p = {"session_id": sid, "transcript_path": self.path("t-%s.jsonl" % sid[:8])}
+        if started:
+            self.hook("hook.py", ["start"], p)
+            if memory:                                # written while the session runs
+                self.write("memory/Last-Session.md", memory)
+            self.run_script("work_log.py", ["add", "--summary", "A piece of work", "--ref", "memory/Core.md"],
+                            env=dict(self.env(), CLAUDE_CODE_SESSION_ID=sid))
+        self.hook("hook.py", ["prompt"], p)
+        self.hook("hook.py", ["end"], p)
+        rows = self.jsonl("log", "sessions", self.month(), self.machine() + ".jsonl")
+        return [r for r in rows if r["session"] == sid][-1]["memory"]
+
+    def test_session_closed_from_the_shell_gets_no_automatic_note(self):
+        head = "## [M] 2026-01-02 \u00b7 laptop: closed by a script"
+        old = self.read("memory", "Last-Session.md")
+        new = old.replace("## [A]", head + "\n\n- done\n\n## [A]", 1)
+        try:
+            closed = "python - <<'EOF'\nsec = %r\nEOF" % head
+            self.assertEqual(self.end_with_transcript("ab000001-1", "Bash", {"command": closed}, memory=new),
+                             "written")
+            self.assertNotIn("[auto\u00b7ab000001]", self.read("memory", "Last-Session.md"))
+            self.assertEqual(self.end_with_transcript("ab000002-1", "Bash", {"command": "cat memory/Last-Session.md"}),
+                             "auto")                      # reading it is not closing the session
+        finally:
+            self.write("memory/Last-Session.md", old)
+
+    def test_setup_session_counts_as_one_that_wrote_its_memory(self):
+        edit = {"file_path": self.path("memory", "Last-Session.md")}
+        self.assertEqual(self.end_with_transcript("ab000003-1", "Edit", edit, started=False), "written")
+        self.assertEqual(self.end_with_transcript("ab000004-1", "Read", edit, started=False), "none")
 
     def test_after_compaction_the_session_gets_its_own_records_back(self):
         def add(sid, text, *ref):
@@ -1240,6 +1305,18 @@ class TestMcpHub(Base):
         self.assertEqual(self.hub("restore", "--apply")[0], 0)
         self.assertEqual(self.get(".claude.json"),
                          {"mcpServers": {"one": {"command": "x"}, "two": {"command": "y"}}, "keep": 1})
+
+    def test_move_says_restart_only_when_our_own_proxy_runs(self):
+        foreign = self.serve(b'{"backends_configured": 3}')      # a proxy, but not started from our folder
+        self.assertEqual(self.hub("move", "one", "--port", foreign, "--apply")[0], 0)
+        rc, out = self.hub("move", "--port", "18998", "--apply")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("`mcp_hub.py start`", out)
+        code = ("import sys; sys.path.insert(0, sys.argv[1]); import mcp_hub; mcp_hub.proxy_pids = lambda: [7]; "
+                "sys.exit(mcp_hub.main(['move', '--port', '18997', '--apply']))")
+        r = subprocess.run([PY, "-c", code, self.path(".claude", "scripts")], cwd=self.root, capture_output=True,
+                           env=dict(self.env(), HOME=self.home, USERPROFILE=self.home), timeout=60)
+        self.assertIn(b"`mcp_hub.py restart`", r.stdout, r.stderr)
 
     def test_port_used_by_another_program_is_not_taken_for_the_proxy(self):
         port = self.serve(b"<html>I am a media server</html>")

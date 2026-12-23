@@ -1,7 +1,14 @@
 # Changelog
 
-## Unreleased
+## v0.2.5
 
+- **Session close:** a session closed with a shell command no longer gets an "ended without being closed"
+  note on top of its own section, and the setup session is no longer counted as one that left no memory.
+- **Setup** checks the installation with `doctor.py` (seconds) instead of the test suite (over four silent
+  minutes on a busy Windows laptop).
+- **Fewer permission questions:** setup asks whether the assistant may save to `memory/` without a question
+  each time (`setup.py allow-memory`, `allow-memory off`). Nothing changes unless you say yes.
+- **MCP hub:** `move --port` says "start" and not "restart" when the proxy on the old port is not ours.
 - **Guard, recursive delete:** `rm -r`, `rm -r -f`, `rm --recursive` and `find ... -delete` now ask
   too. Folders such as `dist` or `node_modules` pass only when every target is one of them.
   An update keeps your own guards, so on an existing install replace the `pattern` line of
