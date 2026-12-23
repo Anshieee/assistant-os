@@ -9,6 +9,7 @@
         {"event": "SessionStart", "script": "hook.py", "args": "start", "timeout": 30},
         {"event": "SessionStart", "script": "session_context.py", "args": "threads", "timeout": 15},
         {"event": "SessionStart", "script": "session_context.py", "args": "rules", "timeout": 15},
+        {"event": "SessionStart", "matcher": "compact", "script": "session_context.py", "args": "compact", "timeout": 10},
         {"event": "UserPromptSubmit", "script": "hook.py", "args": "prompt", "timeout": 5},
         {"event": "UserPromptSubmit", "script": "recall.py", "timeout": 30},
         {"event": "SessionEnd", "script": "hook.py", "args": "end", "timeout": 10},

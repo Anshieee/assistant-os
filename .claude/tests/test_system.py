@@ -121,7 +121,7 @@ class TestSetup(Base):
     def test_settings_are_project_scoped(self):
         s = json.loads(self.read(".claude", "settings.local.json"))
         cmds = [h["command"] for v in s["hooks"].values() for g in v for h in g["hooks"]]
-        self.assertEqual(len(cmds), 12)
+        self.assertEqual(len(cmds), 13)
         self.assertTrue(all("$CLAUDE_PROJECT_DIR" in c for c in cmds))
         self.assertEqual(s["env"]["PYTHONUTF8"], "1")
 
@@ -276,6 +276,34 @@ class TestSessionHooks(Base):
         self.assertEqual([r for r in rows if r["session"].startswith("0a1b2c3d")][-1]["memory"], "auto")
         r = self.run_script("auto_note.py", ["clear", "--session", sid])
         self.assertNotIn("[auto·0a1b2c3d]", self.read("memory", "Last-Session.md"))
+
+    def test_after_compaction_the_session_gets_its_own_records_back(self):
+        def add(sid, text, *ref):
+            r = self.run_script("work_log.py", ["add", "--summary", text] + list(ref),
+                                env=dict(self.env(), CLAUDE_CODE_SESSION_ID=sid))
+            self.assertEqual(r.returncode, 0, r.stdout)
+        sid = "c0c0c0c0-1111-2222-3333-444455556666"
+        self.write("private/diary.md", "mine\n")
+        add(sid, "Parser rewritten", "--ref", "memory/Threads.md", "--ref", "private/diary.md")
+        add("d1d1d1d1-1111-2222-3333-444455556666", "Work of another session")
+
+        def context(**payload):
+            return self.hook("session_context.py", ["compact"], payload)[0].get("additionalContext", "")
+        ctx = context(session_id=sid, source="compact")
+        self.assertIn("Parser rewritten (ref: memory/Threads.md)", ctx)
+        self.assertNotIn("diary", ctx)
+        self.assertNotIn("another session", ctx)
+        time.sleep(1.1)      # records are stamped to the second
+        for i in range(6):
+            add(sid, "Later step %d" % i)
+        ctx = context(session_id=sid, source="compact")
+        self.assertEqual(ctx.count("\n- "), 5)
+        self.assertNotIn("Parser", ctx)
+        self.assertEqual(context(session_id=sid, source="startup"), "")
+        self.assertEqual(context(session_id="eeeeeeee-1", source="compact"), "")
+        groups = json.loads(self.read(".claude", "settings.local.json"))["hooks"]["SessionStart"]
+        self.assertEqual([g["matcher"] for g in groups if any("compact" in h["command"] for h in g["hooks"])],
+                         ["compact"])
 
     def test_hook_never_crashes_on_garbage_input(self):
         r = subprocess.run([PY, self.path(".claude", "scripts", "hook.py"), "start"], cwd=self.root,

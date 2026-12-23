@@ -7,6 +7,7 @@
   `stop` no longer says "stopped" while the proxy is still there: on Linux it ignored the polite signal.
   The list of places the module touches now includes `~/.chrondb/`.
 - **Doctor:** no longer asks for a running hub when no server is behind it, for example after `restore`.
+- **After a compaction** the session gets its own last five work records back, so finished work is not redone.
 
 ## v0.2.3
 
