@@ -687,6 +687,17 @@ class TestUpdate(Base):
         for rel, text in old.items():
             self.assertEqual(self.read(*rel.split("/")), text, rel)
 
+    def test_an_edited_system_skill_is_kept_aside(self):
+        self.write(".claude/skills/doctor/SKILL.md", self.read(".claude", "skills", "doctor", "SKILL.md") + "\nMY STEP\n")
+        self.assertEqual(self.run_script("setup.py", ["apply"]).returncode, 0)
+        self.assertNotIn("MY STEP", self.read(".claude", "skills", "doctor", "SKILL.md"))
+        kept = [d for d in os.listdir(self.path(".claude", ".state")) if d.startswith("skills-")]
+        self.assertEqual(len(kept), 1)
+        self.assertIn("MY STEP", self.read(".claude", ".state", kept[0], "doctor", "SKILL.md"))
+        time.sleep(1.1)
+        self.assertEqual(self.run_script("setup.py", ["apply"]).returncode, 0)     # nothing edited: nothing kept
+        self.assertEqual(len([d for d in os.listdir(self.path(".claude", ".state")) if d.startswith("skills-")]), 1)
+
     def test_applying_the_same_version_leaves_the_real_backup_last(self):
         before = os.listdir(self.path(".claude", ".state"))
         clean = os.path.join(self.tmp, "same")

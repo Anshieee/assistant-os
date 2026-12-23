@@ -166,25 +166,51 @@ def sync_skills(cfg):
         for sk in reg[m].get("skills") or []:
             want[sk] = os.path.join(MODULES_DIR, m, "skills", sk)
     ours = set(cfg.get("skills_installed") or [])
+    keep = os.path.join(lib.STATE_DIR, "skills-" + time.strftime("%Y%m%d-%H%M%S"))
+
+    def replace(sk, new):
+        """The user may have edited our copy: whatever differs is kept in .claude/.state first."""
+        dst = os.path.join(SKILLS_DIR, sk)
+        old = skill_files(dst)
+        if old == new:
+            return
+        if old:
+            shutil.copytree(dst, os.path.join(keep, sk))
+        shutil.rmtree(dst, ignore_errors=True)
+        for rel, data in new.items():
+            p = os.path.join(dst, rel)
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p, "wb") as f:
+                f.write(data)
+
     for sk in sorted(ours - set(want)):
-        shutil.rmtree(os.path.join(SKILLS_DIR, sk), ignore_errors=True)
+        replace(sk, {})
     done = []
     for sk, src in sorted(want.items()):
         if not os.path.isdir(src):
             continue
-        dst = os.path.join(SKILLS_DIR, sk)
-        if os.path.isdir(dst) and sk not in ours and sk != "setup":
+        if os.path.isdir(os.path.join(SKILLS_DIR, sk)) and sk not in ours and sk != "setup":
             continue      # a user skill with the same name wins
-        shutil.rmtree(dst, ignore_errors=True)
-        shutil.copytree(src, dst)
-        for base, _, files in os.walk(dst):
-            for f in files:
-                if f.endswith(".md"):
-                    p = os.path.join(base, f)
-                    lib.write_text(p, render(lib.read_text(p), cfg))
+        replace(sk, skill_files(src, cfg))
         done.append(sk)
     cfg["skills_installed"] = done
     return done
+
+
+def skill_files(folder, cfg=None):
+    """{relative path: bytes}; with cfg the names are filled in, as the installed copy has them."""
+    out = {}
+    for base, _, files in os.walk(folder):
+        for f in files:
+            p = os.path.join(base, f)
+            with open(p, "rb") as fh:
+                data = fh.read()
+            if f.endswith(".md"):
+                data = data.replace(b"\r\n", b"\n")
+                if cfg:
+                    data = render(data.decode("utf-8"), cfg).encode("utf-8")
+            out[os.path.relpath(p, folder)] = data
+    return out
 
 
 def ensure_gitignore():
