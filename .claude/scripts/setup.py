@@ -13,8 +13,8 @@ What `init` does NOT do: it never touches ~/.claude, global settings or other pr
 to .claude/settings.local.json, which Claude Code loads only when opened in this folder.
 The `mcp-hub` module is the one exception and says so before it acts (see its skill).
 
---detach renames the git remote `origin` to `upstream`, so your private notes cannot be pushed
-to the public template by accident. Add your own private remote as `origin` afterwards.
+--detach renames the git remote `origin` to `upstream` and disables pushing to it, so your private
+notes cannot be pushed to the public template by accident. Add your own private remote as `origin` afterwards.
 """
 import json
 import os
@@ -34,7 +34,8 @@ SKILLS_DIR = os.path.join(lib.CLAUDE_DIR, "skills")
 HOOKS_FILE = os.path.join(lib.CLAUDE_DIR, "hooks.json")
 VERSION_FILE = os.path.join(lib.CLAUDE_DIR, "VERSION")
 CLAUDE_MD = os.path.join(lib.ROOT, "CLAUDE.md")
-GITIGNORE_LINES = [".claude/settings.local.json", ".claude/.state/", "__pycache__/", "*.pyc", "private/"]
+PUSH_DISABLED = "push-disabled--this-is-the-public-template"
+GITIGNORE_LINES =[".claude/settings.local.json", ".claude/.state/", "__pycache__/", "*.pyc", "private/"]
 
 
 def registry():
@@ -187,7 +188,11 @@ def git(*args):
 
 
 def detach():
-    """origin -> upstream, so private notes are not pushed to the public template."""
+    """origin -> upstream, so private notes are not pushed to the public template.
+
+    The rename alone is not enough: git moves the branch's tracking along with it, so a plain
+    `git push` would still go to the template. The push address is replaced by one that cannot
+    work, and the branch stops tracking."""
     rc, remotes = git("remote")
     names = remotes.split()
     if rc != 0 or "origin" not in names:
@@ -195,7 +200,12 @@ def detach():
     if "upstream" in names:
         return "remote `upstream` already exists; left as is"
     rc, _ = git("remote", "rename", "origin", "upstream")
-    return "remote origin renamed to upstream" if rc == 0 else "could not rename remote origin"
+    if rc != 0:
+        return "could not rename remote origin"
+    rc, _ = git("remote", "set-url", "--push", "upstream", PUSH_DISABLED)
+    git("branch", "--unset-upstream")
+    return "remote origin renamed to upstream" + (", pushing to it is disabled" if rc == 0 else
+                                                  "; could NOT disable pushing to it")
 
 
 def apply(cfg=None):

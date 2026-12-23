@@ -147,6 +147,31 @@ class TestSetup(Base):
         self.run_script("setup.py", ["apply"])
         self.assertIn("keep me", self.read("CLAUDE.md"))
 
+    def test_detach_leaves_nothing_a_plain_push_could_reach(self):
+        template = os.path.join(self.tmp, "template.git")
+        clone = os.path.join(self.tmp, "detached")
+        env = dict(self.env(), CLAUDE_PROJECT_DIR=clone, GIT_TERMINAL_PROMPT="0")
+
+        def git(*args):
+            return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid"] + list(args),
+                                  cwd=clone if os.path.isdir(clone) else self.tmp, env=env, capture_output=True)
+        git("init", "-q", "--bare", "-b", "main", template)
+        pristine_copy(REPO, clone)
+        for args in (("init", "-q", "-b", "main"), ("add", "-A"), ("commit", "-qm", "template"),
+                     ("remote", "add", "origin", template), ("push", "-qu", "origin", "main")):
+            self.assertEqual(git(*args).returncode, 0, args)
+        before = git("--git-dir", template, "rev-parse", "main").stdout
+        r = subprocess.run([PY, os.path.join(clone, ".claude", "scripts", "setup.py"), "init", "--detach"],
+                           cwd=clone, env=env, capture_output=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(git("remote").stdout.split(), [b"upstream"])
+        git("add", "-A")
+        self.assertEqual(git("commit", "-qm", "private notes").returncode, 0)
+        for args in (("push",), ("push", "upstream", "main"), ("push", "-u", "upstream", "HEAD:main")):
+            self.assertNotEqual(git(*args).returncode, 0, args)
+        self.assertEqual(git("--git-dir", template, "rev-parse", "main").stdout, before)
+        self.assertEqual(git("fetch", "upstream").returncode, 0)      # reading from it still works
+
     def test_doctor_is_green(self):
         r = self.run_script("doctor.py")
         out = r.stdout.decode("utf-8")
