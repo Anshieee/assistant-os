@@ -771,6 +771,24 @@ class TestOnboarding(Base):
         self.assertIn("Identity: Mentor", out["additionalContext"])
         self.run_script("onboarding.py", ["set", "assistant_name=Ada"])
 
+    def test_renaming_reaches_claude_md_and_core_but_not_edited_lines(self):
+        self.write("CLAUDE.md", self.read("CLAUDE.md").replace("- Speak **English** with Sam",
+                                                               "- Speak **English** with Sam, slowly")
+                   + "\n## Mine\nAda is also the name of Sam's cat.\n")
+        r = self.run_script("onboarding.py", ["set", "assistant_name=Mentor", "user_name=Dee", "language=German"])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        md, core = self.read("CLAUDE.md"), self.read("memory", "Core.md")
+        self.assertIn("# Mentor — second brain for Dee", md)
+        self.assertIn("You are Mentor: Dee's AI partner", md)
+        self.assertIn("- Speak **English** with Sam, slowly", md)         # the user's own wording stays
+        self.assertIn("Ada is also the name of Sam's cat.", md)
+        self.assertEqual(md.count("Ada"), 1)
+        self.assertIn("I am Mentor: Dee's thinking partner", core)
+        self.assertIn("I speak German", core)
+        self.assertNotIn("Ada", core)
+        self.run_script("onboarding.py", ["set", "assistant_name=Ada", "user_name=Sam", "language=English"])
+        self.assertIn("# Ada — second brain for Sam", self.read("CLAUDE.md"))
+
 
 class TestNumberedLayout(Base):
     modules = "lesson-areas"

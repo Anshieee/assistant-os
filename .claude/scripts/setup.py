@@ -114,6 +114,23 @@ def write_claude_md(cfg, force=False):
         lib.write_text(CLAUDE_MD, new)
 
 
+def rename_identity(old, new):
+    """The names and the language are written into CLAUDE.md and Core.md once, at install. When they
+    change, only the lines that still read exactly as the template wrote them are rewritten; a line
+    the user edited stays as it is."""
+    for tmpl, path in ((os.path.join(TEMPLATES, "CLAUDE.md.tmpl"), CLAUDE_MD),
+                       (os.path.join(TEMPLATES, "root", "memory", "Core.md"),
+                        os.path.join(lib.MEMORY_DIR, "Core.md"))):
+        text = lib.read_text(path, "")
+        swap = {}
+        for line in lib.read_text(tmpl, "").splitlines():
+            if "{{" in line and "{{DATE}}" not in line:
+                swap[render(line, old)] = render(line, new)
+        lines = [swap.get(l, l) for l in text.split("\n")]
+        if "\n".join(lines) != text:
+            lib.write_text(path, "\n".join(lines))
+
+
 def module_block(cfg):
     reg = registry()
     lines = []
