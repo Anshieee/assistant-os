@@ -86,7 +86,7 @@
       "summary": "Rarely used MCP servers move behind one local proxy (avelino/mcp): started on first call, shut down when idle. Saves RAM per terminal and keeps the tool list short.",
       "hooks": [],
       "skills": ["mcp-hub"],
-      "touches_outside_folder": "Installs the proxy binary under ~/.mcp-proxy, writes ~/.config/mcp/servers.json and edits ~/.claude.json (backed up first). Only runs when you explicitly ask for it."
+      "touches_outside_folder": "Installs the proxy binary under ~/.mcp-proxy (its first start downloads a library to ~/.chrondb), writes ~/.config/mcp/servers.json and edits ~/.claude.json (backed up first). Only runs when you explicitly ask for it."
     },
     "brain-web": {
       "title": "Brain in the browser",

@@ -1219,6 +1219,14 @@ class TestMcpHub(Base):
             self.assertIn(text, out)
             self.assertEqual("START" in out, text == "START", out)
 
+    def test_every_place_it_touches_is_listed_for_the_user(self):
+        for f in (".claude/scripts/mcp_hub.py", ".claude/modules.json", "README.md", "README.tr.md",
+                  ".claude/modules/mcp-hub/skills/mcp-hub/SKILL.md"):
+            with open(os.path.join(REPO, f), encoding="utf-8") as fh:
+                text = fh.read()
+            for place in ("~/.claude.json", "~/.config/mcp", "~/.mcp-proxy", "~/.chrondb"):
+                self.assertIn(place, text, f)
+
     def test_server_moved_while_the_proxy_runs_asks_for_a_restart(self):
         port = self.serve(b'{"status": "ok", "backends_configured": 1}')
         self.assertEqual(self.hub("move", "one", "--port", port, "--apply")[0], 0)

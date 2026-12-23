@@ -5,6 +5,7 @@ backend instead of starting its own copy of every server.
 THIS IS THE ONE SCRIPT THAT WORKS OUTSIDE THE PROJECT FOLDER. It touches:
   ~/.mcp-proxy/                the proxy binary, its log, the list of servers it took over (for undo)
   ~/.config/mcp/servers.json   the proxy's server list
+  ~/.chrondb/                  a library the proxy itself downloads on its first start (94 MB on Linux)
   ~/.claude.json               your global Claude Code config (backed up before every change)
   autostart entry              Startup folder (Windows) / LaunchAgent (macOS) / systemd user unit (Linux)
 Nothing changes without --apply. Every command prints what it will do first.

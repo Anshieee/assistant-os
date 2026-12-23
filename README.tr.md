@@ -160,7 +160,7 @@ Kurulumda seçilir; sonra `python .claude/scripts/setup.py enable|disable <modü
 | `daily-log` | Oturum başına `log/daily/` kaydı. Model kipi konuşmayı hafızayla karşılaştırıp öneri bırakır. | model kipi az miktar Claude kotası harcar |
 | `sync` | Oturum başında çek, sonunda commit + push; kendi özel depona. Ayrışmayı bildirir, açık şablona göndermeyi reddeder. | özel bir git deposu gerekir |
 | `workers` | Uzun okuma, sayma, sınıflama, mekanik dönüşüm [OpenCode](https://opencode.ai) ya da OpenAI uyumlu bir uç üzerinden ücretsiz modellere gider. Claude planlar, doğrular, puanlar, yazar. | metin üçüncü tarafa gider; ücretsiz kotalar sınırlı |
-| `mcp-hub` | Seyrek kullanılan MCP sunucuları tek yerel proxy'nin ([avelino/mcp](https://github.com/avelino/mcp)) arkasına geçer; ilk çağrıda açılır, boşta kapanır. | **genel ayarı değiştirir**: `~/.claude.json`, `~/.config/mcp/`, `~/.mcp-proxy/` (yedeklenir, varsayılan kuru çalıştırma, tek komutla geri alınır) |
+| `mcp-hub` | Seyrek kullanılan MCP sunucuları tek yerel proxy'nin ([avelino/mcp](https://github.com/avelino/mcp)) arkasına geçer; ilk çağrıda açılır, boşta kapanır. | **genel ayarı değiştirir**: `~/.claude.json`, `~/.config/mcp/`, `~/.mcp-proxy/`, `~/.chrondb/` (yedeklenir, varsayılan kuru çalıştırma, tek komutla geri alınır) |
 | `lesson-areas` | Alana özgü dersler `memory/lessons/INDEX-<alan>.md` dosyasına gider; eşleşen dosyaya (uzantı ya da `areas.json` yol deseni) dokununca o dizin oturumda bir kez gelir, `INDEX.md` ders çoğaldıkça kısa kalır. | yok |
 | `brain-web` | Hafıza, dersler, iş kaydı, karne ve sağlık için salt okunur yerel web sayfası. | `127.0.0.1:8787` açar |
 

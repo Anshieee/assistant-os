@@ -13,7 +13,7 @@ minutes. Tools become `mcp__hub__<server>__<tool>`.
 ## This module works OUTSIDE the project folder — say so before acting
 It changes `~/.claude.json` (global Claude Code config, backed up first), writes
 `~/.config/mcp/servers.json`, puts a binary under `~/.mcp-proxy/`, and can add a login autostart
-entry. Show the user the plan and get an explicit yes. Every command is a dry run without `--apply`.
+entry. The proxy itself downloads a library to `~/.chrondb/` on its first start. Show the user the plan and get an explicit yes. Every command is a dry run without `--apply`.
 
 ## Set up (`PY` = python on Windows, python3 elsewhere)
 ```
@@ -67,4 +67,5 @@ PY .claude/scripts/mcp_hub.py restore [<server> ...] --apply    # back to ~/.cla
 PY .claude/scripts/mcp_hub.py autostart --remove --apply
 PY .claude/scripts/mcp_hub.py stop
 ```
-Each `move` / `restore` leaves a timestamped backup next to `~/.claude.json`.
+Each `move` / `restore` leaves a timestamped backup next to `~/.claude.json`. `~/.mcp-proxy/` and
+`~/.chrondb/` stay on disk; once the proxy is stopped and nothing else uses them, the user can delete both.
