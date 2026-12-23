@@ -10,6 +10,8 @@
 - **After a compaction** the session gets its own last five work records back, so finished work is not redone.
 - **Heredoc guard:** fewer false alarms. It reads only the text Python runs, and leaves raw strings,
   comments and `cat > file` alone.
+- **Windows:** update, `brain_web.py stop` and the MCP measurement no longer flash console windows; a test
+  keeps it that way.
 
 ## v0.2.3
 

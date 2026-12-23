@@ -202,10 +202,11 @@ def apply(src=None):
     py = sys.executable
     env = dict(os.environ, ASSISTANT_ROOT=lib.ROOT)
     r1 = subprocess.run([py, os.path.join(lib.SCRIPTS, "setup.py"), "apply"], cwd=lib.ROOT, env=env,
-                        capture_output=True, encoding="utf-8", errors="replace")
+                        capture_output=True, encoding="utf-8", errors="replace", creationflags=lib.NO_WINDOW)
     test = os.path.join(lib.CLAUDE_DIR, "tests", "test_system.py")
     # ASSISTANT_UPDATE_RUNNING: the suite's own update tests must not start another update
     r2 = subprocess.run([py, test], cwd=lib.ROOT, capture_output=True, encoding="utf-8", errors="replace",
+                        creationflags=lib.NO_WINDOW,
                         env=dict(os.environ, ASSISTANT_UPDATE_RUNNING="1")) if os.path.exists(test) else None
     lib.write_json(CACHE, {"ts": time.time(), "local": new, "remote": new, "newer": False, "error": None})
     out = {"from": old, "to": new, "replaced": len(replaced), "added": len(added), "new_guards": len(add),
@@ -262,7 +263,7 @@ def rollback():
         raise SystemExit("no backup found")
     man = undo(backup)
     subprocess.run([sys.executable, os.path.join(lib.SCRIPTS, "setup.py"), "apply"], cwd=lib.ROOT,
-                   env=dict(os.environ, ASSISTANT_ROOT=lib.ROOT), capture_output=True)
+                   env=dict(os.environ, ASSISTANT_ROOT=lib.ROOT), capture_output=True, creationflags=lib.NO_WINDOW)
     print("rolled back to %s (%d files restored, %d removed)" % (
         man.get("from") or local_version(), len(man.get("replaced") or []), len(man.get("added") or [])))
     return 0

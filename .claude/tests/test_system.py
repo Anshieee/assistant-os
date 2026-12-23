@@ -5,6 +5,7 @@ CLAUDE_PROJECT_DIR set). Nothing in the real folder is touched, no network is us
   python .claude/tests/test_system.py            # all
   python .claude/tests/test_system.py -k guard   # by name
 """
+import ast
 import http.client
 import http.server
 import json
@@ -872,6 +873,35 @@ class TestRepositoryHygiene(unittest.TestCase):
                     if lib.has_secret(fh.read()):
                         bad.append(os.path.relpath(os.path.join(base, f), REPO))
         self.assertEqual(bad, [])
+
+    @staticmethod
+    def calls_without_window_flag(name, source):
+        """["file:function"] of subprocess calls that would open a console window on Windows: a hook
+        or background job has no console of its own, so every such call flashes one on the screen."""
+        found = []
+
+        def walk(node, function):
+            for child in ast.iter_child_nodes(node):
+                f = child.func if isinstance(child, ast.Call) else None
+                if (isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name) and f.value.id == "subprocess"
+                        and f.attr in ("run", "Popen", "call", "check_call", "check_output")
+                        and not {"creationflags", None} & {k.arg for k in child.keywords}):     # None: **kwargs
+                    found.append("%s:%s" % (name, function))
+                walk(child, child.name if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)) else function)
+        walk(ast.parse(source), "<module>")
+        return found
+
+    def test_no_subprocess_opens_a_console_window(self):
+        self.assertEqual(self.calls_without_window_flag("x.py", "import subprocess\n"
+                                                        "def bad():\n    subprocess.run(['a'])\n"
+                                                        "def good(**kw):\n    subprocess.run(['a'], creationflags=1)\n"
+                                                        "    subprocess.Popen(['a'], **kw)\n"), ["x.py:bad"])
+        scripts, bad = os.path.join(REPO, ".claude", "scripts"), []
+        for f in sorted(os.listdir(scripts)):
+            if f.endswith(".py"):
+                with open(os.path.join(scripts, f), encoding="utf-8") as fh:
+                    bad += self.calls_without_window_flag(f, fh.read())
+        self.assertEqual(bad, [], "pass creationflags=lib.NO_WINDOW")
 
     def test_fresh_clone_state(self):
         with open(os.path.join(REPO, ".claude", "templates", "CLAUDE.bootstrap.md"), encoding="utf-8") as f:
