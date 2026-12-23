@@ -4,6 +4,22 @@
 
 - **Work log:** Recap reports invalid arguments without a traceback and interprets unzoned
   timestamps as local time in both arguments and stored records.
+- **Security, setup `--detach`:** a plain `git push` could still reach the public template, because git
+  moves the branch's tracking along with a renamed remote. Pushing to `upstream` is now disabled. Folders
+  detached by an older version are repaired by the next update.
+- **Sync:** the documented setup (`git remote add origin <url>`) never pushed; it now does. When two
+  machines changed the same lines, sync no longer leaves conflict markers in notes or commits them, and
+  one skipped file no longer holds back the rest.
+- **Daily log:** one file per machine and day (`YYYY-MM-DD-<machine>.md`), so two machines do not conflict.
+- **Update:** an update that was interrupted half way can be rolled back; a rollback keeps guards you
+  wrote after the update; applying the version you already have changes nothing.
+- **Setup:** an installed skill you edited is kept in `.claude/.state/skills-<timestamp>/` before it is
+  replaced. `status` tells when this machine has no hooks yet.
+- **Onboarding:** changing a name or the language later also updates `CLAUDE.md` and `Core.md`.
+- **MCP hub:** `move --port N`, `stop` and `restart`. `start` tells another program on the port from the
+  proxy, and says when a server moved later needs a restart.
+- **Workers:** the message names the missing piece: no key file, empty key file, broken `workers.json`,
+  missing `--file`.
 
 ## v0.2.2
 
