@@ -1016,6 +1016,35 @@ class TestSyncedLogs(Base):
                          ["%s-%s.md" % (time.strftime("%Y-%m-%d"), self.machine())])
 
 
+class TestWorkers(Base):
+    modules = "workers"
+
+    def worker(self, *args):
+        # no CLI on PATH, no desktop app: what a new user has
+        env = dict(self.env(), PATH=os.path.join(self.tmp, "empty"), APPDATA=self.tmp, HOME=self.tmp,
+                   USERPROFILE=self.tmp)
+        r = self.run_script("worker_task.py", args, env=env)
+        out = (r.stdout + r.stderr).decode("utf-8", "replace")
+        self.assertNotIn("Traceback", out)
+        return out
+
+    def test_each_missing_piece_is_named(self):
+        run = ("run", "--task", "t", "--prompt", "count the lines")
+        out = self.worker(*run)
+        self.assertIn("opencode.ai", out)
+        self.assertIn("no api.url", out)
+        key = os.path.join(self.tmp, "my-key")
+        self.write(".claude/workers.json", json.dumps({"api": {"url": "http://127.0.0.1:9", "key_file": key,
+                                                               "models": {"default": "m"}}}))
+        for args in (("check",), run, run + ("--backend", "api")):
+            self.assertIn("key file not found: " + key, self.worker(*args))
+        open(key, "w").close()
+        self.assertIn("key file is empty", self.worker("check"))
+        self.write(".claude/workers.json", "{ broken")
+        self.assertIn("not valid JSON", self.worker("check"))
+        self.assertIn("cannot read --file notes/nope.txt", self.worker(*run, "--file", "notes/nope.txt"))
+
+
 class TestNumberedLayout(Base):
     modules = "lesson-areas"
 
