@@ -1018,6 +1018,17 @@ class TestSyncedLogs(Base):
                          ["%s-%s.md" % (time.strftime("%Y-%m-%d"), self.machine())])
 
 
+    def test_clone_on_a_second_machine_says_it_has_no_hooks(self):
+        """settings.local.json is git-ignored: a clone of the private repo has everything but the hooks."""
+        self.assertIn("machine.py setup", self.read("CLAUDE.md"))
+        os.remove(self.path(".claude", "settings.local.json"))
+        st = json.loads(self.run_script("setup.py", ["status"]).stdout.decode("utf-8"))
+        self.assertEqual((st["installed"], st["hooks_on_this_machine"]), (True, False))
+        self.assertEqual(self.run_script("machine.py", ["setup"]).returncode, 0)
+        st = json.loads(self.run_script("setup.py", ["status"]).stdout.decode("utf-8"))
+        self.assertTrue(st["hooks_on_this_machine"])
+
+
 class TestWorkers(Base):
     modules = "workers"
 

@@ -66,7 +66,10 @@ def status():
                      "skills": v.get("skills") or [],
                      "missing_tools": [t for t in v.get("requires_tools") or [] if not tools.get(t)],
                      "touches_outside_folder": v.get("touches_outside_folder")})
-    return {"installed": bool(cfg), "version": version(), "installed_version": cfg.get("version"),
+    hooks = os.path.exists(os.path.join(lib.CLAUDE_DIR, "settings.local.json"))
+    return {"installed": bool(cfg),
+            # false with installed=true: a clone of the user's own repo on another machine (hooks are not in git)
+            "hooks_on_this_machine": hooks, "version": version(), "installed_version": cfg.get("version"),
             "folder": lib.ROOT, "assistant": cfg.get("assistant_name"), "user": cfg.get("user_name"),
             "language": cfg.get("language"), "modules": mods}
 
