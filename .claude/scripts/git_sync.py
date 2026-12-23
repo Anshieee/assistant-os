@@ -127,9 +127,8 @@ MODIFIED_RE = None
 def refresh_modified(items):
     """Refresh the frontmatter 'modified:' field of changed notes to today.
 
-    6 Oct 2026 scan: 51 notes had changed content but 'modified' was never updated
-    (Lifeline.md said 26 Sep, written 5 Oct) - Dataview tables and staleness checks
-    read the wrong date. A manually maintained field rots; refresh it at commit time.
+    A scan found 51 notes with changed content whose 'modified' was never updated, so
+    Dataview tables and staleness checks read the wrong date. A manually maintained field rots; refresh it at commit time.
     Only tracked + changed (status M) .md; generated folders (daily logs, lessons,
     templates) are excluded.
     """
