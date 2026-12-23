@@ -650,6 +650,58 @@ class TestUpdate(Base):
             self.assertEqual(self.read(".claude", "VERSION").strip(), f.read().strip())
         self.assertEqual(self.read("memory", "Core.md"), "MY CORE\n")
 
+    def test_rollback_keeps_a_guard_written_after_the_update(self):
+        src = self.make_source("9.9.8")
+        self.without_tests(src)
+        r = self.run_script("update.py", ["apply", "--from", src])
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        g = json.loads(self.read(".claude", "guards.json"))
+        g["guards"].append({"id": "written-later", "event": "pre", "pattern": "qqq", "action": "ask", "message": "m"})
+        self.write(".claude/guards.json", json.dumps(g))
+        self.assertEqual(self.run_script("update.py", ["rollback"]).returncode, 0)
+        ids = [x["id"] for x in json.loads(self.read(".claude", "guards.json"))["guards"]]
+        self.assertIn("written-later", ids)
+        self.assertNotIn("brand-new-guard", ids)
+
+    def test_update_killed_half_way_can_be_rolled_back(self):
+        """The copy fails after a few files, as when the disk is full or the terminal is closed."""
+        src = self.make_source("9.9.7")
+        self.without_tests(src)
+        old = {rel: self.read(*rel.split("/")) for rel in (".claude/VERSION", ".claude/scripts/work_log.py", "CHANGELOG.md")}
+        kill = ("import os, shutil, sys\n"
+                "sys.path.insert(0, os.path.join(%r, '.claude', 'scripts'))\n"
+                "import update\n"
+                "real, n = shutil.copy2, [0]\n"
+                "def copy2(a, b, **k):\n"
+                "    if os.path.basename(b) == 'work_log.py' and '.state' not in b:\n"
+                "        real(a, b)\n"
+                "        os._exit(9)\n"
+                "    return real(a, b, **k)\n"
+                "shutil.copy2 = copy2\n"
+                "update.apply(%r)\n" % (self.root, src))
+        r = subprocess.run([PY, "-c", kill], cwd=self.root, env=self.env(), capture_output=True)
+        self.assertEqual(r.returncode, 9, r.stderr)
+        self.assertIn("# upstream change", self.read(".claude", "scripts", "work_log.py"))
+        r = self.run_script("update.py", ["rollback"])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        for rel, text in old.items():
+            self.assertEqual(self.read(*rel.split("/")), text, rel)
+
+    def test_applying_the_same_version_leaves_the_real_backup_last(self):
+        before = os.listdir(self.path(".claude", ".state"))
+        clean = os.path.join(self.tmp, "same")
+        pristine_copy(REPO, clean)
+        r = self.run_script("update.py", ["apply", "--from", clean])
+        self.assertIn(b"already up to date", r.stdout)
+        self.assertEqual([d for d in os.listdir(self.path(".claude", ".state")) if d.startswith("backup-")],
+                         [d for d in before if d.startswith("backup-")])
+
+    @staticmethod
+    def without_tests(src):
+        """The suite run inside an update is covered by the first test; skip its two minutes here."""
+        with open(os.path.join(src, ".claude", "tests", "test_system.py"), "w") as f:
+            f.write("")
+
     def test_brief_uses_cache_only(self):
         self.write(".claude/.state/update-check.json", json.dumps({"ts": time.time(), "newer": True,
                                                                     "remote": "99.0.0", "local": "0.1.0"}))
