@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Guard, recursive delete:** `rm -r`, `rm -r -f`, `rm --recursive` and `find ... -delete` now ask
+  too. Folders such as `dist` or `node_modules` pass only when every target is one of them.
+  An update keeps your own guards, so on an existing install replace the `pattern` line of
+  `recursive-delete` in `.claude/guards.json` with `"builtin": "recursive_delete",`.
+
 ## v0.2.4
 
 - **MCP hub:** the first `start` downloads a library before the proxy answers; `start` now waits for it and
