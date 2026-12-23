@@ -1144,6 +1144,57 @@ class TestMcpHub(Base):
         self.assertIn("used by another program", out)
         self.assertIn("--port", out)
 
+    def start_with_fake_clock(self, answers_after, alive=True, ours=True):
+        """`start` with a stand-in proxy process that answers after so many (pretended) seconds."""
+        code = """if 1:
+            import subprocess, sys, time
+            sys.path.insert(0, sys.argv[1])
+            import mcp_hub
+            after, alive, ours = float(sys.argv[2]), sys.argv[3] == "True", sys.argv[4] == "True"
+            class Clock:
+                now = 0.0
+                strftime = staticmethod(time.strftime)
+                def time(self): return self.now
+                def sleep(self, s): self.now += s
+            class Child:
+                returncode = None if alive else 3
+                def __init__(self, *a, **k): print("CHILD STARTED")
+                def poll(self): return self.returncode
+            clock = mcp_hub.time = Clock()
+            mcp_hub.subprocess = type("S", (), dict(Popen=Child, DEVNULL=subprocess.DEVNULL))
+            mcp_hub.BIN = sys.executable
+            mcp_hub.LOGFILE = sys.argv[5]
+            mcp_hub.proxy_pids = lambda: [] if ours else [1] if alive else ([1] if clock.now < 1 else [])
+            mcp_hub.probe = lambda: ("proxy", {"backends_configured": 0}) if clock.now >= after else ("free", None)
+            sys.exit(mcp_hub.start())
+        """
+        r = subprocess.run([PY, "-c", code, self.path(".claude", "scripts"), str(answers_after), str(alive),
+                            str(ours), os.path.join(self.home, "serve.log")], cwd=self.root,
+                           env=dict(self.env(), HOME=self.home, USERPROFILE=self.home), capture_output=True, timeout=60)
+        self.assertEqual(r.stderr, b"")
+        return r.returncode, r.stdout.decode("utf-8", "replace")
+
+    def test_first_start_waits_for_the_library_download(self):
+        rc, out = self.start_with_fake_clock(198)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("downloads a library", out)
+        self.assertIn("proxy started", out)
+        rc, out = self.start_with_fake_clock(198, ours=False)      # `start` again while the first one still loads
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("CHILD STARTED", out)
+        rc, out = self.start_with_fake_clock(2)                    # the normal case stays quiet
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("downloads", out)
+
+    def test_start_reports_a_proxy_that_stopped_or_never_answers(self):
+        for ours in (True, False):
+            rc, out = self.start_with_fake_clock(10 ** 6, alive=False, ours=ours)
+            self.assertEqual(rc, 1, out)
+            self.assertIn("stopped before it answered", out)
+        rc, out = self.start_with_fake_clock(10 ** 6)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("still running", out)
+
     def test_server_moved_while_the_proxy_runs_asks_for_a_restart(self):
         port = self.serve(b'{"status": "ok", "backends_configured": 1}')
         self.assertEqual(self.hub("move", "one", "--port", port, "--apply")[0], 0)

@@ -29,6 +29,10 @@ PY .claude/scripts/mcp_hub.py start
 PY .claude/scripts/mcp_hub.py autostart            # start at login; add --apply
 PY .claude/scripts/mcp_hub.py status
 ```
+The first `start` can take minutes: the proxy downloads a library (about 32 MB) before it answers. Run it
+in the background or with a long timeout; `start` says what it is waiting for, and the proxy keeps running
+if the command is cut off.
+
 `start` says the port (8765) is used by another program → `mcp_hub.py move --port 8766 --apply`, then
 `start` again. The proxy reads its server list only when it starts: after a later `move` or `restore`
 run `mcp_hub.py restart`.

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **MCP hub:** the first `start` downloads a library before the proxy answers; `start` now waits for it and
+  says so instead of failing after 10 seconds. A proxy that stops at once is reported right away.
+
 ## v0.2.3
 
 - **Work log:** Recap reports invalid arguments without a traceback and interprets unzoned

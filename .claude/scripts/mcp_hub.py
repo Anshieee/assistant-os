@@ -14,7 +14,7 @@ Nothing changes without --apply. Every command prints what it will do first.
   python mcp_hub.py install [--apply] [--tag T]   download the proxy binary from GitHub releases
   python mcp_hub.py move <server> [...] [--apply] move servers behind the hub, add the `hub` entry
   python mcp_hub.py move --port N [--apply]    use another port than 8765 (also together with servers)
-  python mcp_hub.py start                      start the proxy now (detached)
+  python mcp_hub.py start                      start the proxy now (detached); the first start can take minutes
   python mcp_hub.py stop | restart             the proxy reads its server list only when it starts
   python mcp_hub.py autostart [--remove] [--apply]   start the proxy at login
   python mcp_hub.py restore [<server> ...] [--apply] undo `move` (all servers if none named)
@@ -55,6 +55,8 @@ LOGFILE = os.path.join(PROXY_DIR, "serve.log")
 DEFAULT_PORT = 8765
 REPO = "avelino/mcp"
 FREQUENT_CALLS = 300
+START_NOTICE = 10       # seconds without an answer before `start` says what it is waiting for
+START_WAIT = 600        # the first start downloads a library; 198 s was measured on a slow line
 
 
 def addr():
@@ -286,14 +288,32 @@ def start():
         kwargs["creationflags"] = 0x00000008 | 0x08000000
     else:
         kwargs["start_new_session"] = True
+    proc = None
     if not proxy_pids():      # on Windows a second copy does not fail: both end up on the same port
-        subprocess.Popen([BIN, "serve", "--http", addr()], **kwargs)
-    for _ in range(20):
+        proc = subprocess.Popen([BIN, "serve", "--http", addr()], **kwargs)
+    began, notice = time.time(), START_NOTICE
+    while time.time() - began < START_WAIT:
         time.sleep(0.5)
         if running():
             print("proxy started on %s (log: %s)" % (addr(), LOGFILE))
             return 0
-    print("proxy did not answer on %s within 10 s; see %s" % (addr(), LOGFILE))
+        waited = time.time() - began
+        if proc:
+            gone = proc.poll() is not None
+        else:      # started earlier by somebody else; listing processes is slow, so not on every round
+            gone = waited >= notice and not proxy_pids()
+        if gone:
+            print("the proxy stopped before it answered on %s%s; see %s"
+                  % (addr(), " (exit code %s)" % proc.returncode if proc else "", LOGFILE))
+            return 1
+        if waited >= notice:
+            print("the proxy is running but does not answer yet (%d s). On its first start it downloads a "
+                  "library (about 32 MB) to ~/.chrondb; waiting up to %d minutes. It keeps running if you "
+                  "stop this command." % (waited, START_WAIT // 60) if notice == START_NOTICE
+                  else "still waiting (%d s)" % waited, flush=True)
+            notice += 30
+    print("the proxy is still running but did not answer on %s within %d minutes. Look at the end of %s, "
+          "then `mcp_hub.py status`" % (addr(), START_WAIT // 60, LOGFILE))
     return 1
 
 
