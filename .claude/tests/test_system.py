@@ -453,6 +453,33 @@ class TestGuards(Base):
         # reading with a heredoc is fine
         self.assertEqual(self.decide("python - <<'EOF'\nprint(open('x').read().replace('\\n',' '))\nEOF"), {})
 
+    def test_heredoc_guard_looks_only_at_what_python_runs(self):
+        write = "open('x', 'w').write(s)\n"
+        allowed = {
+            "raw string": "python - <<'EOF'\ns = r'a\\nb'\n" + write + "EOF",
+            "raw f-string": "python - <<'EOF'\ns = rf'a\\d{1}'\n" + write + "EOF",
+            "escape in a later command": "python - <<'EOF'\ns = 1\n" + write + "EOF\nprintf 'a\\n'",
+            "file written by cat": "cat > p.py <<'EOF'\ns = 'a\\n'\n" + write + "EOF\npython p.py",
+            "python only in a path": "cat > lib/python3/p.py <<'EOF'\ns = 'a\\n'\n" + write + "EOF",
+            "text for another program": "python x.py --note \"$(cat <<'EOF'\ns = 'a\\n'\n" + write + "EOF\n)\"",
+            "escape in a comment": "python - <<'EOF'\ns = 1  # not \\n here\n" + write + "EOF",
+        }
+        denied = {
+            "plain string": "python - <<'EOF'\ns = 'a\\n'\n" + write + "EOF",
+            "f-string": "python3 - <<'EOF'\ns = f'a\\n{1}'\n" + write + "EOF",
+            "r'..' inside a plain string": "python - <<'EOF'\ns = \"\"\"x r'a\\n' y\"\"\"\n" + write + "EOF",
+            "unquoted tag": "python - <<EOF\ns = r'a\\nb'\n" + write + "EOF",
+            "code that cannot be parsed": "python - <<'EOF'\ns = 'a\\n\n" + write + "EOF",
+            "piped into python": "cat <<'EOF' | python -\ns = 'a\\n'\n" + write + "EOF",
+            "second heredoc": "cat > a <<'A'\nx\nA\npython - <<'B'\ns = 'a\\n'\n" + write + "B",
+            "quoted path": "\"/opt/my tools/python3.12\" - \"a|b\" <<'EOF'\ns = 'a\\n'\n" + write + "EOF",
+            "continued line": "python - \\\n  <<'EOF'\ns = 'a\\n'\n" + write + "EOF",
+        }
+        for name, cmd in allowed.items():
+            self.assertEqual(self.decide(cmd), {}, name)
+        for name, cmd in denied.items():
+            self.assertEqual(self.decide(cmd).get("permissionDecision"), "deny", name)
+
     def test_commit_with_staged_secret_is_denied(self):
         self.write("notes/cfg.md", "api_key = 'sk-" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4" + "'\n")
         subprocess.run(["git", "add", "notes/cfg.md"], cwd=self.root, capture_output=True)
