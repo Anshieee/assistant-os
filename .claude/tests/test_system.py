@@ -1004,6 +1004,18 @@ class TestSync(Base):
         self.assertEqual(self.get(a, "notes/fresh-b.md"), "new on b\n")
 
 
+class TestSyncedLogs(Base):
+    modules = "sync,daily-log"
+
+    def test_daily_log_file_belongs_to_one_machine(self):
+        self.write("t.jsonl", json.dumps({"type": "user", "timestamp": "2026-01-02T08:00:00Z",
+                                          "message": {"role": "user", "content": "hello log"}}) + "\n")
+        r = self.run_script("daily_log.py", [self.path("t.jsonl")])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(os.listdir(self.path("log", "daily")),
+                         ["%s-%s.md" % (time.strftime("%Y-%m-%d"), self.machine())])
+
+
 class TestNumberedLayout(Base):
     modules = "lesson-areas"
 
