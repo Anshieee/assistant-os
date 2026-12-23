@@ -803,6 +803,129 @@ class TestOnboarding(Base):
         self.assertIn("# Ada — second brain for Sam", self.read("CLAUDE.md"))
 
 
+class TestSync(Base):
+    """Two clones of one private repository stand for two machines."""
+    modules = "sync,daily-log"
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.bare = os.path.join(cls.tmp, "private.git")
+        cls.git(cls.tmp, "init", "-q", "--bare", "-b", "main", cls.bare)
+        cls.git(cls.root, "checkout", "-q", "-b", "main")
+        cls.git(cls.root, "remote", "add", "origin", cls.bare)
+
+    @classmethod
+    def git(cls, cwd, *args):
+        r = subprocess.run(["git"] + list(args), cwd=cwd, env=cls.env(), capture_output=True, encoding="utf-8")
+        return r.returncode, (r.stdout + r.stderr).strip()
+
+    def sync(self, root, what="commit"):
+        """-> what the next session start would show about sync."""
+        r = subprocess.run([PY, os.path.join(root, ".claude", "scripts", "git_sync.py"), what], cwd=root,
+                           env=dict(self.env(), CLAUDE_PROJECT_DIR=root), capture_output=True, timeout=120)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        path = os.path.join(root, ".claude", ".state", "health.json")
+        if not os.path.exists(path):
+            return ""
+        with open(path, encoding="utf-8") as f:
+            return "\n".join(e["message"] for e in json.load(f) if e["source"].startswith("gitsync"))
+
+    def pair(self):
+        """-> (a, b, note): two up-to-date folders holding the same new note."""
+        note = "notes/%s.md" % self._testMethodName
+        self.write(note, "one\ntwo\nthree\n")
+        self.sync(self.root, "pull")
+        self.assertEqual(self.sync(self.root), "")
+        b = os.path.join(self.tmp, self._testMethodName)
+        self.assertEqual(self.git(self.tmp, "clone", "-q", self.bare, b)[0], 0)
+        for k, v in (("user.email", "b@example.invalid"), ("user.name", "b")):
+            self.git(b, "config", k, v)
+        return self.root, b, note
+
+    @staticmethod
+    def put(root, rel, text):
+        with open(os.path.join(root, rel), "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+
+    @staticmethod
+    def get(root, rel):
+        with open(os.path.join(root, rel), encoding="utf-8") as f:
+            return f.read()
+
+    def remote_head(self):
+        return self.git(self.tmp, "--git-dir", self.bare, "rev-parse", "main")[1]
+
+    def test_first_session_end_reaches_a_new_private_remote(self):
+        _, b, note = self.pair()          # nobody ran `git push -u`
+        self.assertEqual(self.get(b, note), "one\ntwo\nthree\n")
+
+    def test_without_a_private_remote_nothing_is_pushed_and_the_user_is_told(self):
+        _, lone, _ = self.pair()
+        cfg = os.path.join(lone, ".claude", "installed.json")
+        with open(cfg, encoding="utf-8") as f:
+            data = json.load(f)
+        with open(cfg, "w", encoding="utf-8") as f:       # the remote it follows IS the template
+            json.dump(dict(data, upstream=self.bare), f)
+        before = self.remote_head()
+        self.assertIn("git remote add origin", self.sync(lone))
+        self.git(lone, "remote", "remove", "origin")
+        self.assertIn("git remote add origin", self.sync(lone))
+        self.assertEqual(self.remote_head(), before)
+
+    def test_same_line_changed_on_both_machines(self):
+        a, b, note = self.pair()
+        self.put(a, note, "one\ntwo A\nthree\n")
+        self.assertEqual(self.sync(a), "")
+        self.put(b, note, "one\ntwo B\nthree\n")
+        self.assertIn(note, self.sync(b))                 # names the file, not git's "Rebasing (1/1)"
+        self.assertEqual(self.get(b, note), "one\ntwo B\nthree\n")
+        self.assertIn("two A", self.git(a, "show", "origin/main:" + note)[1])
+
+    def test_edit_of_a_killed_session_does_not_become_conflict_markers(self):
+        a, b, note = self.pair()
+        self.put(b, "notes/other-b.md", "b\n")
+        self.git(b, "add", "-A")
+        self.git(b, "commit", "-qm", "local commit that was never pushed")
+        self.put(b, note, "one\ntwo B\nthree\n")          # the session died before this was committed
+        self.put(a, note, "one\ntwo A\nthree\n")
+        self.assertEqual(self.sync(a), "")
+        self.assertIn(note, self.sync(b, "pull"))
+        self.assertEqual(self.get(b, note), "one\ntwo B\nthree\n")
+        self.assertEqual(self.git(b, "stash", "list")[1], "")
+        self.assertIn(note, self.sync(b))
+        self.git(b, "fetch", "-q")
+        self.assertNotIn("<<<<<<<", self.git(b, "show", "origin/main:" + note)[1])
+
+    def test_unfinished_merge_is_neither_committed_nor_thrown_away(self):
+        a, b, note = self.pair()
+        self.put(a, note, "one\ntwo A\nthree\n")
+        self.assertEqual(self.sync(a), "")
+        self.put(b, note, "one\ntwo B\nthree\n")
+        self.git(b, "commit", "-qam", "b")
+        self.assertNotEqual(self.git(b, "pull", "--rebase")[0], 0)      # by hand, stopped half way
+        head = self.git(b, "rev-parse", "HEAD")
+        for what in ("commit", "pull"):
+            self.assertIn("not finished", self.sync(b, what))
+        self.assertEqual(self.git(b, "rev-parse", "HEAD"), head)
+        self.assertTrue(os.path.isdir(os.path.join(b, ".git", "rebase-merge")))
+
+    def test_file_held_back_for_a_secret_does_not_block_the_rest(self):
+        a, b, note = self.pair()
+        held = "one\ntwo\nthree\n" + "password" + ": abcdefgh1234\n"
+        self.put(b, note, held)
+        self.put(b, "notes/fresh-b.md", "new on b\n")
+        self.put(a, "notes/fresh-a.md", "new on a\n")
+        self.assertEqual(self.sync(a), "")
+        health = self.sync(b)
+        self.assertIn("contains secret", health)
+        self.assertNotIn("push", health)
+        self.assertEqual(self.get(b, note), held)
+        self.assertEqual(self.get(b, "notes/fresh-a.md"), "new on a\n")
+        self.assertEqual(self.sync(a, "pull"), "")
+        self.assertEqual(self.get(a, "notes/fresh-b.md"), "new on b\n")
+
+
 class TestNumberedLayout(Base):
     modules = "lesson-areas"
 
