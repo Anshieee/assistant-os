@@ -351,7 +351,7 @@ class TestRecallAndLessons(Base):
     def test_lesson_with_secret_is_not_injected_with_body(self):
         self.write("memory/lessons/vendor-portal-login.md",
                    "---\nname: vendor-portal-login\ndescription: how to log in to the vendor portal dashboard\n---\n"
-                   "Vendor portal dashboard login. password: hunter2hunter2hunter2\n")
+                   "Vendor portal dashboard login. " "password" ": hunter2hunter2hunter2\n")
         out, _ = self.hook("recall.py", [], {"session_id": "77777777", "prompt": "log in to the vendor portal dashboard"})
         ctx = out.get("additionalContext", "")
         self.assertIn("vendor-portal-login", ctx)
@@ -506,7 +506,7 @@ class TestWorkAndArchive(Base):
         self.assertEqual(r.returncode, 1)
         r = self.run_script("work_log.py", ["add", "--summary", "x", "--ref", "../outside.md"])
         self.assertEqual(r.returncode, 1)
-        r = self.run_script("work_log.py", ["add", "--summary", "token: abcdefgh12345678", "--ref", "memory/Core.md"])
+        r = self.run_script("work_log.py", ["add", "--summary", "token" + ": abcdefgh12345678", "--ref", "memory/Core.md"])
         self.assertEqual(r.returncode, 1)
         r = self.run_script("work_log.py", ["add", "--summary", "Shipped it", "--ref", "memory/Core.md"])
         self.assertEqual(r.returncode, 0)
@@ -723,6 +723,19 @@ class TestRepositoryHygiene(unittest.TestCase):
                 for w in self.FORBIDDEN:
                     if w in text and w not in self.ALLOW.get(f, set()):
                         bad.append("%s: %s" % (os.path.relpath(os.path.join(base, f), REPO), w))
+        self.assertEqual(bad, [])
+
+    def test_no_shipped_file_looks_like_a_secret(self):
+        """`sync` holds such a file back, so after an update the other machine would never get it."""
+        sys.path.insert(0, os.path.join(REPO, ".claude", "scripts"))
+        import lib
+        bad = []
+        for base, dirs, files in os.walk(REPO):
+            dirs[:] = [d for d in dirs if d not in (".git", ".state", "__pycache__", "private")]
+            for f in files:
+                with open(os.path.join(base, f), encoding="utf-8", errors="replace") as fh:
+                    if lib.has_secret(fh.read()):
+                        bad.append(os.path.relpath(os.path.join(base, f), REPO))
         self.assertEqual(bad, [])
 
     def test_fresh_clone_state(self):

@@ -99,7 +99,7 @@ def changed_files():
 
 def select_paths():
     """Paths to commit + those skipped because of secrets."""
-    take, secret = [], []
+    take, held = [], []
     for st, path in changed_files():
         full = os.path.join(lib.ROOT, path)
         ext = os.path.splitext(path)[1].lower()
@@ -114,10 +114,10 @@ def select_paths():
                 except (OSError, UnicodeDecodeError):
                     text = ""
                 if lib.has_secret(text):
-                    secret.append(path)
+                    held.append(path)
                     continue
         take.append(path)  # deleted files also land here: git add -A removes them
-    return take, secret
+    return take, held
 
 
 MODIFIED_RE = None
@@ -214,10 +214,10 @@ def commit_memory():
         refresh_modified(changed_files())
     except Exception as e:  # date refresh must never stop the commit
         lib.write_health("gitsync-modified", False, str(e)[:200])
-    take, secret = select_paths()
-    if secret:
+    take, held = select_paths()
+    if held:
         lib.write_health("gitsync-secret", False,
-                         "contains secret, not committed: %s" % ", ".join(secret[:5]))
+                         "contains secret, not committed: %s" % ", ".join(held[:5]))
     else:
         lib.write_health("gitsync-secret", True, "")
 
