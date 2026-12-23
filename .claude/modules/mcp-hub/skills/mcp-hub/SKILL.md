@@ -29,6 +29,10 @@ PY .claude/scripts/mcp_hub.py start
 PY .claude/scripts/mcp_hub.py autostart            # start at login; add --apply
 PY .claude/scripts/mcp_hub.py status
 ```
+`start` says the port (8765) is used by another program → `mcp_hub.py move --port 8766 --apply`, then
+`start` again. The proxy reads its server list only when it starts: after a later `move` or `restore`
+run `mcp_hub.py restart`.
+
 Then: **restart Claude Code**. In the new session the moved servers' tools appear as
 `mcp__hub__<server>__…`. Call one to confirm (first call is slow: the server is starting).
 
@@ -40,10 +44,12 @@ settings): `mcp__kicad__x` is now `mcp__hub__kicad__x`.
 PY .claude/scripts/mcp_placement.py --name <name> -- <command...>     # add --remote for HTTP
 ```
 It measures RAM (Windows) and usage and says HUB or DIRECT. Show the one-line result, get the
-OK, then add the server globally and `mcp_hub.py move <name> --apply` if the verdict was HUB.
+OK, then add the server globally; if the verdict was HUB, `mcp_hub.py move <name> --apply` and
+`mcp_hub.py restart`.
 
 ## When hub tools do not connect
-1. `curl http://127.0.0.1:8765/health` — no answer → `PY .claude/scripts/mcp_hub.py start`.
+1. `PY .claude/scripts/mcp_hub.py status` — `running: false` → `mcp_hub.py start`;
+   `needs_restart: true` → `mcp_hub.py restart`.
 2. Still failing → read the end of `~/.mcp-proxy/serve.log`.
 3. A server that runs through `npx` / `uvx` fails with "program not found" on Windows → the
    binary predates the fix (merged upstream 2026-11-09). `mcp_hub.py install --apply` picks the
@@ -55,5 +61,6 @@ OK, then add the server globally and `mcp_hub.py move <name> --apply` if the ver
 ```
 PY .claude/scripts/mcp_hub.py restore [<server> ...] --apply    # back to ~/.claude.json
 PY .claude/scripts/mcp_hub.py autostart --remove --apply
+PY .claude/scripts/mcp_hub.py stop
 ```
 Each `move` / `restore` leaves a timestamped backup next to `~/.claude.json`.

@@ -6,6 +6,7 @@ CLAUDE_PROJECT_DIR set). Nothing in the real folder is touched, no network is us
   python .claude/tests/test_system.py -k guard   # by name
 """
 import http.client
+import http.server
 import json
 import os
 import shutil
@@ -13,6 +14,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 
@@ -1043,6 +1045,76 @@ class TestWorkers(Base):
         self.write(".claude/workers.json", "{ broken")
         self.assertIn("not valid JSON", self.worker("check"))
         self.assertIn("cannot read --file notes/nope.txt", self.worker(*run, "--file", "notes/nope.txt"))
+
+
+class TestMcpHub(Base):
+    """Everything here runs with a home folder of its own; no proxy binary, no download."""
+    modules = "mcp-hub"
+
+    def setUp(self):
+        self.home = tempfile.mkdtemp(dir=self.tmp)
+        self.put(".claude.json", {"mcpServers": {"one": {"command": "x"}, "two": {"command": "y"}}, "keep": 1})
+
+    def put(self, rel, data):
+        with open(os.path.join(self.home, rel), "w", encoding="utf-8") as f:
+            json.dump(data, f)
+
+    def get(self, *rel):
+        with open(os.path.join(self.home, *rel), encoding="utf-8") as f:
+            return json.load(f)
+
+    def hub(self, *args):
+        env = dict(self.env(), HOME=self.home, USERPROFILE=self.home, APPDATA=self.home)
+        r = self.run_script("mcp_hub.py", args, env=env)
+        return r.returncode, (r.stdout + r.stderr).decode("utf-8", "replace")
+
+    def serve(self, body):
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *a):
+                pass
+        srv = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        return str(srv.server_address[1])
+
+    def test_move_on_another_port_and_restore(self):
+        rc, out = self.hub("move", "one", "--port", "18999", "--apply")
+        self.assertEqual(rc, 0, out)
+        cj = self.get(".claude.json")
+        self.assertEqual(cj["mcpServers"]["hub"]["url"], "http://127.0.0.1:18999/mcp/sse")
+        self.assertNotIn("one", cj["mcpServers"])
+        self.assertIn("one", self.get(".config", "mcp", "servers.json")["mcpServers"])
+        self.assertEqual(self.hub("move", "two", "--apply")[0], 0)       # a later move keeps the port
+        self.assertIn(":18999/", self.get(".claude.json")["mcpServers"]["hub"]["url"])
+        self.assertEqual(self.hub("restore", "--apply")[0], 0)
+        self.assertEqual(self.get(".claude.json"),
+                         {"mcpServers": {"one": {"command": "x"}, "two": {"command": "y"}}, "keep": 1})
+
+    def test_port_used_by_another_program_is_not_taken_for_the_proxy(self):
+        port = self.serve(b"<html>I am a media server</html>")
+        self.assertEqual(self.hub("move", "one", "--port", port, "--apply")[0], 0)
+        self.assertFalse(json.loads(self.hub("status")[1])["running"])
+        rc, out = self.hub("start")
+        self.assertEqual(rc, 1)
+        self.assertIn("used by another program", out)
+        self.assertIn("--port", out)
+
+    def test_server_moved_while_the_proxy_runs_asks_for_a_restart(self):
+        port = self.serve(b'{"status": "ok", "backends_configured": 1}')
+        self.assertEqual(self.hub("move", "one", "--port", port, "--apply")[0], 0)
+        self.assertEqual(self.hub("start")[0], 0)
+        out = self.hub("move", "two", "--apply")[1]
+        self.assertIn("restart", out)
+        rc, out = self.hub("start")
+        self.assertEqual(rc, 1)
+        self.assertIn("another MCP proxy", out)       # nothing runs from this home, so it is not ours
+        self.assertTrue(json.loads(self.hub("status")[1])["needs_restart"])
 
 
 class TestNumberedLayout(Base):
