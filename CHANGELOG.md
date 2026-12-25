@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Work log:** use `recap --project NAME` to filter by project before applying the record limit.
+
 ## v0.2.5
 
 - **Session close:** a session closed with a shell command no longer gets an "ended without being closed"
