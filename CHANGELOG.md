@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Daily log:** compaction and session end update the same session entry. Sessions that cross midnight
+  stay on their start date, and a failed model refresh keeps the previous summary.
+
 ## v0.2.5
 
 - **Session close:** a session closed with a shell command no longer gets an "ended without being closed"
