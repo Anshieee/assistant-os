@@ -1253,16 +1253,92 @@ class TestSecretFormats(Base):
         self.assertEqual(self.has(*texts), [False] * len(texts))
 
 
+class TestDailyLog(Base):
+    modules = "daily-log"
+
+    def setUp(self):
+        shutil.rmtree(self.path("log", "daily"), ignore_errors=True)
+        self.addCleanup(shutil.rmtree, self.path("log", "daily"), ignore_errors=True)
+
+    def transcript(self, name, *messages):
+        self.write(name, "".join(json.dumps({
+            "type": "user", "timestamp": timestamp, "message": {"role": "user", "content": content},
+        }) + "\n" for timestamp, content in messages))
+        return self.path(name)
+
+    def run_log(self, transcript):
+        result = self.run_script("daily_log.py", [transcript])
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def log_path(self, date):
+        return "log/daily/%s-%s.md" % (date, self.machine())
+
+    def test_later_summary_replaces_only_its_session_and_uses_the_start_date(self):
+        self.write(self.log_path("2026-01-02"), "# Existing log\n\n## Session 12:00\n\n- Legacy entry\n")
+        first = "2026-01-02T23:55:00"
+        second = "2026-01-03T00:05:00"
+        self.run_log(self.transcript("a.jsonl", (first, "first session")))
+        note = b"\r\n## My notes\r\n\r\nKeep this note between the two sessions.\r\n\r\n"
+        with open(self.path(self.log_path("2026-01-02")), "ab") as log:
+            log.write(note)
+        self.run_log(self.transcript("b.jsonl", (first, "second session")))
+        self.run_log(self.transcript("a.jsonl", (first, "first session"), (second, "after midnight")))
+
+        self.assertEqual(os.listdir(self.path("log", "daily")), [os.path.basename(self.log_path("2026-01-02"))])
+        log = self.read(self.log_path("2026-01-02"))
+        self.assertEqual(log.count("## Session "), 3)
+        self.assertNotIn("23:55–23:55 · 1 messages\n- First message: first session", log)
+        self.assertIn("23:55–00:05 · 2 messages\n- First message: first session", log)
+        self.assertIn("- First message: second session", log)
+        self.assertIn("- Legacy entry", log)
+        with open(self.path(self.log_path("2026-01-02")), "rb") as raw:
+            self.assertIn(note, raw.read())
+        self.assertLess(log.index("- First message: first session"), log.index("## My notes"))
+        self.assertLess(log.index("## My notes"), log.index("- First message: second session"))
+
+    def test_failed_model_refresh_keeps_the_previous_entry(self):
+        first = "2026-01-02T08:00:00"
+        self.run_log(self.transcript("a.jsonl", (first, "keep this entry")))
+        filenames = os.listdir(self.path("log", "daily"))
+        self.assertEqual(len(filenames), 1)
+        log_path = "log/daily/" + filenames[0]
+        before = self.read(log_path)
+        self.assertIn("- First message: keep this entry", before)
+
+        config = self.read(".claude", "installed.json")
+        self.addCleanup(self.write, ".claude/installed.json", config)
+        self.write(".claude/installed.json", json.dumps(dict(json.loads(config), daily_summary="model")))
+        transcript = self.transcript("a.jsonl", (first, "keep this entry"),
+                                     ("2026-01-02T08:10:00", "later message"))
+        code = """
+import runpy
+import sys
+from unittest.mock import patch
+
+sys.argv = sys.argv[1:]
+with patch("lib.run_claude_p", return_value=(None, "test model error")):
+    runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+        result = subprocess.run([PY, "-c", code, "daily_log.py", transcript],
+                                cwd=self.path(".claude", "scripts"), env=self.env(),
+                                capture_output=True, timeout=120)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.read(log_path), before)
+        health = json.loads(self.read(".claude", ".state", "health.json"))
+        self.assertTrue(any(row["source"] == "daily_log" and "model summary failed" in row["message"]
+                            for row in health))
+
+
 class TestSyncedLogs(Base):
     modules = "sync,daily-log"
 
     def test_daily_log_file_belongs_to_one_machine(self):
-        self.write("t.jsonl", json.dumps({"type": "user", "timestamp": "2026-01-02T08:00:00Z",
+        self.write("t.jsonl", json.dumps({"type": "user", "timestamp": "2026-01-02T08:00:00",
                                           "message": {"role": "user", "content": "hello log"}}) + "\n")
         r = self.run_script("daily_log.py", [self.path("t.jsonl")])
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(os.listdir(self.path("log", "daily")),
-                         ["%s-%s.md" % (time.strftime("%Y-%m-%d"), self.machine())])
+                         ["2026-01-02-%s.md" % self.machine()])
 
 
     def test_doctor_does_not_warn_on_a_passing_line(self):

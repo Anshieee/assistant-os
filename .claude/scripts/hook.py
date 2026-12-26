@@ -255,7 +255,7 @@ def end():
     if transcript and prompts > 0:
         lib.spawn_detached("lesson_tracker.py", ["auto", "--transcript", transcript, "--session", sid])
         if lib.enabled("daily-log"):     # no log for a session that closed without a word
-            lib.spawn_detached("daily_log.py", [transcript])
+            lib.spawn_detached("daily_log.py", [transcript, sid])
     if lib.enabled("scorecard"):
         lib.spawn_detached("scorecard.py", ["--write"])
     if lib.enabled("sync"):
@@ -268,7 +268,7 @@ def compact():
     if lib.already_invoked() or not lib.enabled("daily-log"):
         return
     data = lib.read_hook_input()
-    lib.spawn_detached("daily_log.py", [str(data.get("transcript_path") or "")])
+    lib.spawn_detached("daily_log.py", [str(data.get("transcript_path") or ""), lib.session_id(data)])
 
 
 def main():

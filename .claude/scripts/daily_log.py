@@ -2,7 +2,10 @@
 machine, so two of them never conflict in `sync`). Runs detached at session end
 and before compaction (started by hook.py when the `daily-log` module is on).
 
-  python daily_log.py <transcript path>
+  python daily_log.py <transcript path> [session id]
+
+A session that crosses midnight stays in the file for its local start date. Subsequent
+runs update the marked entry in place. Unmarked entries from older versions are kept.
 
 Two modes (installed.json -> "daily_summary"):
   "local" (default)  no model call: duration, message count, first message, this session's work records.
@@ -10,12 +13,15 @@ Two modes (installed.json -> "daily_summary"):
                      most 8 bullets AND compares it with memory: decisions / open items / stale thread
                      summaries that are missing from memory are left as a SUGGESTION for the next
                      session (shown once at session start). The model never writes to memory itself.
-                     If the model call fails, the local entry is written and health turns red.
+                     If the model call fails, health turns red. A local entry is only written
+                     when the session has no earlier summary.
 """
 import datetime as dt
+import hashlib
 import json
 import os
 import sys
+import tempfile
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -86,9 +92,9 @@ def transcript_meta(path):
     return start, end, n, first
 
 
-def local_summary(path):
+def local_summary(meta):
     import work_log
-    start, end, n, first = transcript_meta(path)
+    start, end, n, first = meta
     if not start or n == 0:
         return ""
     lines = ["- Time: %s–%s · %d messages" % (start.strftime("%H:%M"), end.strftime("%H:%M"), n),
@@ -110,11 +116,40 @@ def memory_part(name, n):
     return t[:n]
 
 
-def write_entry(summary, label=""):
-    path = os.path.join(DAILY_DIR, "%s-%s.md" % (lib.today(), lib.machine_name()))
-    old = lib.read_text(path, "")
-    head = old or "---\ntype: daily-log\ncreated: %s\n---\n\n# %s\n\n" % (lib.today(), lib.today())
-    lib.write_text(path, head + "## Session %s%s\n\n%s\n\n" % (time.strftime("%H:%M"), label, summary))
+def write_entry(summary, date, session_key, label="", keep_existing=False):
+    path = os.path.join(DAILY_DIR, "%s-%s.md" % (date, lib.machine_name()))
+    try:
+        with open(path, encoding="utf-8", newline="") as log:
+            old = log.read()
+    except FileNotFoundError:
+        old = ""
+    begin = "<!-- daily-log:%s -->" % session_key
+    end = "<!-- /daily-log:%s -->" % session_key
+    entry = begin + "\n## Session %s%s\n\n%s\n\n" % (time.strftime("%H:%M"), label, summary) + end
+    before, found, rest = old.partition(begin)
+    _, closed, after = rest.partition(end)
+    if found and closed:
+        if keep_existing:
+            return False
+        updated = before + entry + after
+    else:
+        head = old or "---\ntype: daily-log\ncreated: %s\n---\n\n# %s\n\n" % (date, date)
+        if not head.endswith(("\n\n", "\r\n\r\n")):
+            head += "\n" if head.endswith("\n") else "\n\n"
+        updated = head + entry + "\n\n"
+
+    # Keep the old log intact if the replacement cannot be fully written.
+    os.makedirs(DAILY_DIR, exist_ok=True)
+    pending = tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", newline="\n",
+                                          dir=DAILY_DIR, delete=False)
+    try:
+        with pending:
+            pending.write(updated)
+        os.replace(pending.name, path)
+    finally:
+        if os.path.exists(pending.name):
+            os.unlink(pending.name)
+    return True
 
 
 def write_suggestion(text):
@@ -163,22 +198,28 @@ def run():
         if not path or not os.path.exists(path):
             lib.write_health("daily_log", False, "transcript missing, no log written")
             return
-        if transcript_meta(path)[2] == 0:
+        meta = transcript_meta(path)
+        start, _, prompts, _ = meta
+        if prompts == 0:
             lib.write_health("daily_log", True)    # opened and closed, or only a slash command: nothing to write
             return
+        date = start.date().isoformat() if start else lib.today()
+        sid = sys.argv[2] if len(sys.argv) > 2 else ""
+        identity = "id:" + sid if sid and sid != "none" else "path:" + os.path.realpath(path)
+        session_key = hashlib.sha256(os.fsencode(identity)).hexdigest()
         if lib.config().get("daily_summary") == "model":
             summary, suggestion, err = model_summary(path)
             if err:
-                # the log must not stay empty when the model fails: fall back, keep health red
-                lib.write_health("daily_log", False, "model summary failed: %s (local entry written)" % err)
-                local = local_summary(path)
-                if local:
-                    write_entry(local, " (local, model error)")
+                local = local_summary(meta)
+                written = local and write_entry(local, date, session_key, " (local, model error)",
+                                                keep_existing=True)
+                detail = "local entry written" if written else "no entry changed"
+                lib.write_health("daily_log", False, "model summary failed: %s (%s)" % (err, detail))
                 return
-            write_entry(summary)
+            write_entry(summary, date, session_key)
             write_suggestion(suggestion)
         else:
-            write_entry(local_summary(path), " (local)")
+            write_entry(local_summary(meta), date, session_key, " (local)")
         lib.write_health("daily_log", True)
     finally:
         lib.release_lock(lock)
